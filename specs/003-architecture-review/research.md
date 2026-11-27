@@ -45,6 +45,7 @@ Paths without a package prefix are in `packages/infra/lib/` (infra), `packages/a
 | 2026-11-13 | **Polly Standard, voice Matthew**, replaces Neural for the first deployment: "so we can get to MVP under budget let's go with Matthew standard voice". Amendment A6 (constitution 1.7.0) lands on this branch. Projection falls to about $7.58 average and $9.32 full. Standard Matthew is auditioned at T158; failing by ear reopens it | Q1, § R-cost, A6, T029, T158 |
 | 2026-11-13 | T005a approved: the gate 1 projection ($12.35 average case, which passes; $18.92 full case, over $16 with the measure-then-re-project and breaker mitigation) and its F lines, read from AWS's Price List files instead of builder-dated reads. About 10 friends will sign in. The builder asked whether Polly Neural is worth 4× Standard; that question is open in § Q1 | gate 1, FR-024, SC-002, § R-cost, Q1 |
 | 2026-11-13 | Spikes S2 and S4 approved at T004's estimates (under $0.10 and under $0.06); both run after the first deployment. The builder: "for post-deploy spikes we aren't as concerned about cost as we still have almost the full $100 credits but they expire soon". Spec patches P-01 to P-15 approved for T103 | FR-003, T004, T101, T103 |
+| 2026-11-26 | The builder adopted Claude Haiku 5.5 through `us.anthropic.claude-haiku-5-5` for the first deployment. The Bedrock catalog shows the US cross-Region profile and US Oregon prices of $0.10 input / $0.50 output / $0.01 cache read per 1M tokens. A real Bedrock invocation remains required before deployment is considered proven. | Q2, FR-026, T182, T174 |
 
 ## Decision register (FR-004)
 
@@ -135,13 +136,13 @@ Paths without a package prefix are in `packages/infra/lib/` (infra), `packages/a
   | Haiku 4.5 `global.anthropic.claude-haiku-4-5-20251001-v1:0` | S0-1 succeeded | Yes, `bedrock-runtime` (card) | Active, no EOL date; "EOL no sooner than" 2026-10-16 has passed (read 2026-11-01) | **Eligible**; today's model, so no S1 or A2 |
   | Haiku 4.5 `us.anthropic.claude-haiku-4-5-20251001-v1:0` | S0-2 succeeded | Yes, `bedrock-runtime` (card) | as above | **Eligible**; as above |
   | Nova 2 Lite `us.amazon.nova-2-lite-v1:0` | S0-8 succeeded | Yes, `bedrock-runtime` (card) | Active, no EOL date; "EOL no sooner than" 2026-12-02 (read 2026-11-01) | **Eligible**; needs S1 and A2 |
-  | Claude Haiku 5.5 (bare ID and `us.` profile) | S0-4 and S0-9 "not available for this account" | Yes (card) | not re-read | Not available to this account; re-probed after the Paid upgrade (T143) |
+  | Claude Haiku 5.5 `us.anthropic.claude-haiku-5-5` | Catalog and US profile confirmed 2026-11-26; live invocation pending | Yes (card) | not re-read | **Adopted 2026-11-26; live V-01/T174 proof required** |
 
   Prices for the three newly eligible routes are human-read before T138's projection and T139's choice. Both Haiku 4.5 and Nova 2 Lite have passed or near "EOL no sooner than" floors, which FR-007's lifecycle check weighs at T139.
 
   Haiku 5.5, though unavailable to this account, lists at $0.10 per 1M input and $0.50 per 1M output (Global) and $0.11 and $0.55 (Geo) in `us-west-2` (human-read 2026-11-01 by the builder, same page as Haiku 4.5). That is a tenth of Haiku 4.5's price, so T143's post-upgrade re-probe feeds a later model review.
-- **First-deployment decision (T144, 2026-11-02; builder, spec.md § Clarifications 2026-11-02)**:
-  - **Decision**: the first deployment uses **Claude Haiku 4.5, today's model (`index.ts:96`)**, on the cheaper of its two S0-proven profiles: the **global** profile `global.anthropic.claude-haiku-4-5-20251001-v1:0` (S0-1). The US profile `us.anthropic.claude-haiku-4-5-20251001-v1:0` (S0-2) is the fallback, not adopted. This closes Q2 **for the first deployment**. It supersedes T096's provisional Nova Lite v1 adoption and T139's shortlist (FR-026; US5/AC1, partial). Whether a cheaper candidate replaces it is deferred to the post-upgrade model review (T152).
+- **First-deployment decision (T182, 2026-11-26; builder, spec.md § Clarifications 2026-11-26)**:
+  - **Decision**: the first deployment uses **Claude Haiku 5.5** through `us.anthropic.claude-haiku-5-5`. T144's earlier Haiku 4.5 adoption is superseded; live invocation and quota verification remain deployment gates.
   - **Prices** (`us-west-2` source, on-demand Standard, per 1M tokens; R-cost):
 
     | Route | Input | Output | Verified against the AWS Price List (2026-11-02) |
@@ -359,7 +360,7 @@ Prices read 2026-10-11 from `aws.amazon.com/bedrock/agentcore/pricing` (rendered
 **T146 outputs.**
 
 - **T117 and T082 are not complete.** T117 needs T005a's dated F inputs to compute F, `BREAKER_DEGRADE_MICRO_USD` and `BREAKER_TRIP_MICRO_USD`, and no number is invented for them. T082 has no target yet: no `BREAKER_*` or `PRICE_*` value exists in `packages/` (the breaker code, T077, and the Phase 10 stack work are unbuilt). See deviation C6.
-- **Derived `PRICE_*` values, for T082 when it runs**, in micro-USD per 1M units (1 micro-USD = $0.000001): `PRICE_MODEL_INPUT_PER_MTOK_MICRO_USD` = 1,000,000 ($1.00); `PRICE_MODEL_OUTPUT_PER_MTOK_MICRO_USD` = 5,000,000 ($5.00); `PRICE_POLLY_PER_MCHAR_MICRO_USD` = 4,000,000 ($4, Polly Standard since 2026-11-13; was 16,000,000 for Neural). If T152 or a re-pin changes the route, these are re-derived.
+- **Derived `PRICE_*` values for the adopted Haiku 5.5 route**, in micro-USD per 1M units (1 micro-USD = $0.000001): `PRICE_MODEL_INPUT_PER_MTOK_MICRO_USD` = 100,000 ($0.10); `PRICE_MODEL_OUTPUT_PER_MTOK_MICRO_USD` = 500,000 ($0.50); `PRICE_MODEL_CACHE_READ_PER_MTOK_MICRO_USD` = 10,000 ($0.01); `PRICE_POLLY_PER_MCHAR_MICRO_USD` = 4,000,000 ($4, Polly Standard). Re-derived 2026-11-26 from the Bedrock US Oregon catalog shown for `us.anthropic.claude-haiku-5-5`.
 - **`PRICE_MODEL_CACHE_READ_PER_MTOK_MICRO_USD` stays `0`** until S2 shows caching is reachable (FR-029; [runtime-config.md](./contracts/runtime-config.md) `:37`). The projection takes no cache discount.
 - **After T101 (post-deploy)**, re-run this per-session projection with the measured system-prompt and tool token counts and record it beside this one. Above $16 gross of credits (gate 1 since A5), raise it with the builder (FR-024). Not yet run: **pending S2**.
 

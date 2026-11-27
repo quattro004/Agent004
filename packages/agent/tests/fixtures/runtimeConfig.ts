@@ -11,7 +11,7 @@ import { TURN_LIMIT_DEFAULTS } from '../../src/limits/turnLimits.js';
 export function testRuntimeConfig(overrides: Partial<RuntimeConfig> = {}): RuntimeConfig {
   return {
     awsRegion: 'us-west-2',
-    modelId: 'global.anthropic.claude-haiku-4-5-20251001-v1:0',
+    modelId: 'us.anthropic.claude-haiku-5-5',
     maxOutputTokens: 250,
     controlTableName: 'MaxHeightControl',
     memoryId: 'mem-test',
@@ -32,9 +32,9 @@ export function testRuntimeConfig(overrides: Partial<RuntimeConfig> = {}): Runti
     maxActiveRequests: 2,
     limits: { ...TURN_LIMIT_DEFAULTS },
     prices: {
-      modelInputPerMTokMicroUsd: 1_000_000,
-      modelOutputPerMTokMicroUsd: 5_000_000,
-      modelCacheReadPerMTokMicroUsd: 0,
+      modelInputPerMTokMicroUsd: 100_000,
+      modelOutputPerMTokMicroUsd: 500_000,
+      modelCacheReadPerMTokMicroUsd: 10_000,
       pollyPerMCharMicroUsd: 4_000_000,
       memoryEventMicroUsd: 12,
       memoryRetrievalMicroUsd: 500,

@@ -7,8 +7,8 @@ import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import { AgentStack } from '../lib/agent-stack.js';
 
 const env = { account: '123456789012', region: 'us-west-2' };
-const PROFILE_ID = 'global.anthropic.claude-haiku-4-5-20251001-v1:0';
-const FOUNDATION_MODEL = 'anthropic.claude-haiku-4-5-20251001-v1:0';
+const PROFILE_ID = 'us.anthropic.claude-haiku-5-5';
+const FOUNDATION_MODEL = 'anthropic.claude-haiku-5-5';
 
 interface PolicyStatement {
   Action: string | string[];
@@ -168,9 +168,9 @@ describe('AgentStack (AgentCore Runtime, T024)', () => {
       TURN_MAX_BILLED_TOKENS: '64000',
       TURN_DEADLINE_MS: '60000',
       GLOBAL_MAX_ACTIVE_REQUESTS: '2',
-      PRICE_MODEL_INPUT_PER_MTOK_MICRO_USD: '1000000',
-      PRICE_MODEL_OUTPUT_PER_MTOK_MICRO_USD: '5000000',
-      PRICE_MODEL_CACHE_READ_PER_MTOK_MICRO_USD: '0',
+      PRICE_MODEL_INPUT_PER_MTOK_MICRO_USD: '100000',
+      PRICE_MODEL_OUTPUT_PER_MTOK_MICRO_USD: '500000',
+      PRICE_MODEL_CACHE_READ_PER_MTOK_MICRO_USD: '10000',
       PRICE_POLLY_PER_MCHAR_MICRO_USD: '4000000',
       PRICE_MEMORY_RETRIEVAL_MICRO_USD: '500',
       SSM_PARAM_WEATHER_KEY: '/max-height/weather-api-key',
@@ -217,7 +217,7 @@ describe('AgentStack (AgentCore Runtime, T024)', () => {
     });
   });
 
-  test('invokes the model only through the global profile, with the three-statement pattern (T140)', () => {
+  test('invokes the model only through the US profile, with the three-statement pattern (T140)', () => {
     const invoke = statementsWith('bedrock:InvokeModel');
     expect(invoke).toHaveLength(3);
     const text = JSON.stringify(invoke);

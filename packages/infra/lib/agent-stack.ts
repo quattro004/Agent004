@@ -20,8 +20,8 @@ export interface AgentStackProps extends cdk.StackProps {
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const DOCKERFILE = 'packages/agent/Dockerfile';
 
-const FOUNDATION_MODEL = 'anthropic.claude-haiku-4-5-20251001-v1:0';
-const INFERENCE_PROFILE = `global.${FOUNDATION_MODEL}`;
+const FOUNDATION_MODEL = 'anthropic.claude-haiku-5-5';
+const INFERENCE_PROFILE = `us.${FOUNDATION_MODEL}`;
 
 const SSM_PARAMS = {
   SSM_PARAM_WEATHER_KEY: '/max-height/weather-api-key',
@@ -66,9 +66,9 @@ const RUNTIME_CONFIG: Record<string, string> = {
   // replaced the subtraction. The gross $10/$16/$20 AWS layer is unchanged.
   BREAKER_DEGRADE_MICRO_USD: '11000000',
   BREAKER_TRIP_MICRO_USD: '15000000',
-  PRICE_MODEL_INPUT_PER_MTOK_MICRO_USD: '1000000',
-  PRICE_MODEL_OUTPUT_PER_MTOK_MICRO_USD: '5000000',
-  PRICE_MODEL_CACHE_READ_PER_MTOK_MICRO_USD: '0',
+  PRICE_MODEL_INPUT_PER_MTOK_MICRO_USD: '100000',
+  PRICE_MODEL_OUTPUT_PER_MTOK_MICRO_USD: '500000',
+  PRICE_MODEL_CACHE_READ_PER_MTOK_MICRO_USD: '10000',
   PRICE_POLLY_PER_MCHAR_MICRO_USD: '4000000',
   // T082, research.md § R-cost: $1.00 per GB with a 12 KiB billing minimum.
   // MESSAGE_MAX_CHARS (2,000) and MAX_OUTPUT_TOKENS (250) keep every event
@@ -183,8 +183,8 @@ export class AgentStack extends cdk.Stack {
     const invoke = ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'];
     const profileArn = `arn:aws:bedrock:${this.region}:${this.account}:inference-profile/${INFERENCE_PROFILE}`;
 
-    // Global cross-Region inference: the profile, the in-Region model through the
-    // profile, and the Region-less model ARN the global route resolves to (T140).
+    // US cross-Region inference: the profile, the in-Region model through the
+    // profile, and the Region-less model ARN the US route resolves to (T140).
     role.addToPolicy(
       new iam.PolicyStatement({
         actions: invoke,
