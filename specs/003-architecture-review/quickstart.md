@@ -65,7 +65,7 @@ Each step finishes before the next. `cdk deploy <stack>` also deploys any depend
 4. **`MaxHeight-Data`.**
 5. **`MaxHeight-Cognito`.** It needs prerequisites 7 to 9. The `idp-secret` custom resource fails the deploy if the secret is missing.
 6. **`MaxHeight-Agent`.** It builds the ARM64 image locally (prerequisite 6) and creates the runtime. Run V-01.
-7. **`MaxHeight-Ops`.** Confirm the `OpsAlarmTopic` subscription email and check that the four alarms exist (spend-control § Operations alarms). Until this step, a 100% alert reaches no hard stop.
+7. **`MaxHeight-Ops`.** Confirm the `OpsAlarmTopic` subscription email and check that the seven alarms exist (spend-control § Operations alarms). Until this step, a 100% alert reaches no hard stop.
 8. **Build the frontend.** Write the `VITE_*` values ([runtime-config.md](./contracts/runtime-config.md) § Frontend build) from the outputs file into `packages/frontend/.env.production.local`, which `.gitignore` covers. Then run `MAX_HEIGHT_DEPLOY=1 pnpm --filter @max-height/frontend run build` (PowerShell: `$env:MAX_HEIGHT_DEPLOY='1'` first). The build fails if any value is missing.
 9. **`MaxHeight-Frontend`.** Deploy it with `-c publishSite=true` added to the usual context. `BucketDeployment` then uploads `packages/frontend/dist` and invalidates `/*` (research § R-deploy). Without that flag the stack still creates the bucket and distribution but uploads nothing, and never reads `dist`; that is what makes steps 1–7 deployable from a clean checkout. Publishing is refused unless `dist` holds `index.html` and a `max-height-build.json` marker saying `{"deploy":true}`, which only a step 8 build writes (a compile-check build from `pnpm run validate` writes `false`). The marker is not uploaded.
 10. **GoDaddy `max` CNAME** to the `DistributionDomainName` output (csp-and-hosting § GoDaddy records). When `https://max.recipieces.com/` loads, run V-06.
@@ -261,7 +261,7 @@ After deploy step 11:
 ### V-16 Log retention (SC-011)
 
 - **Steps**: list every log group in `us-west-2` and `us-east-1`. The account hosts only this project.
-- **Expected**: every group has `retentionInDays` 14, and none is unset. This includes the runtime's group, every Lambda's group (CDK's own included), and `aws/spans` (research § R-obs).
+- **Expected**: every customer-created log group has `retentionInDays` 14, and none is unset. This includes the runtime's group and every Lambda's group (CDK's own included). `aws/spans` is AWS-X-Ray-created and reserved, so verify its 14-day retention with `PutRetentionPolicy` rather than creating or declaring the group (research § R-obs).
 
 ### V-17 One month's cost (SC-010, SC-019)
 

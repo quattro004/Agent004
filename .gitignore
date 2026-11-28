@@ -30,6 +30,10 @@ Thumbs.db
 # TDD plans (local working docs)
 docs/tdd-plans/
 
+# Local-only deployment tooling (never committed; the CD pipeline will replace
+# it). Its SDK clients stay in packages/infra devDependencies so it still runs.
+packages/infra/scripts/
+
 # Test coverage
 coverage/
 

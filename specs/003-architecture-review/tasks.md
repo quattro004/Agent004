@@ -70,6 +70,7 @@ Recorded per `AGENTS.md` § Trust, but verify. Add new rows (`C2`, `C3`, …) wh
 | C49 | On 2026-11-26, the builder selected Claude Haiku 5.5 through `us.anthropic.claude-haiku-5-5` after confirming the Bedrock catalog profile and US Oregon pricing. Earlier artifacts, tests and runtime configuration still pin 4.5. | T182 reconciles the model, price variables, Spec 003 artifacts and live verification. Deployment remains blocked until Bedrock use-case approval and a real `InvokeModel`/`Converse` call prove the profile. |
 | C49 | T187 claimed channel-change interruption but `App.channel.test.tsx` asserted only `mockAudioCancel`; `handleChannelChange` did not call `stream.cancel()`, so a turn already streaming could continue and enqueue late audio. | Fixed test-first on 2026-11-25: `App.channel.test.tsx` now asserts `mockCancel` and `App.tsx` aborts the stream before cancelling local audio and the greeting. |
 | C50 | The 2026-11-25 adversarial pre-deployment pass found four remaining gaps: fixed-window rate writes happened before refusal checks; deadlines reused `session_cap_exceeded`; settlement could begin at zero or replace the reservation with retrieval-only spend; and web-search claims existed only in turn-local state. | Fixed test-first in T189-T192. Refusals now precede fixed-window consumption, deadlines use `turn_deadline`, unsettled spend retains the admitted reservation, and search claims persist atomically before outbound execution and survive cancellation/failure without final-write double counting. |
+| C51 | The first live `MaxHeight-Ops` deploy reached `aws/spans` retention and rolled back. The `LogRetention` provider calls `CreateLogGroup` first, but log group names beginning with `aws/` are reserved for AWS. | Fixed test-first on 2026-11-28: `ops-stack.test.ts` now requires `PutRetentionPolicy`, 14-day retention and no `AWS::Logs::LogGroup` or `Custom::LogRetention` for `aws/spans`. `OpsStack.enableTransactionSearch()` uses `AwsCustomResource` after `CfnTransactionSearchConfig`. |
 
 ## Path Conventions
 
@@ -378,7 +379,7 @@ Recorded per `AGENTS.md` § Trust, but verify. Add new rows (`C2`, `C3`, …) wh
 - [ ] T119 Deploy steps 1–2: `MaxHeight-Budget`, then activate the `project` cost-allocation tag (prerequisite 12)
 - [ ] T120 Deploy steps 3–5: `MaxHeight-Certificate` (add ACM's validation CNAME at GoDaddy), `MaxHeight-Data` and `MaxHeight-Cognito`
 - [ ] T121 Deploy step 6: `MaxHeight-Agent`, then run V-01 and record W26 in research.md § Verification record
-- [ ] T122 Deploy step 7: `MaxHeight-Ops`; confirm the alarm-topic subscription and that the four alarms exist
+- [ ] T122 Deploy step 7: `MaxHeight-Ops`; confirm the alarm-topic subscription and that the seven alarms exist
 - [ ] T123 Deploy steps 8–11: build the frontend from `packages/frontend/.env.production.local`, deploy `MaxHeight-Frontend`, add the GoDaddy `max` CNAME, run V-06, then allowlist the builder only
 - [ ] T124 Run V-02 and V-15. If V-02 fails, stop: the Lambda streaming proxy fallback is a new resource and needs costing and approval first (plan § Complexity Tracking)
 - [ ] T125 Run V-03, then V-13 before any friend is allowlisted
@@ -737,3 +738,9 @@ These merge-gating spend-integrity fixes are implemented before AWS deployment.
   increment `SESSION#<sub>.webSearches` before outbound search; pass the claim
   callback through invocation state and preserve absolute session counts
   without final-write double counting.
+- [x] T193 RED: reproduce the live `MaxHeight-Ops` rollback at the synthesized
+  resource boundary. Assert `aws/spans` is not declared or created and its
+  retention call is `PutRetentionPolicy` for 14 days after Transaction Search
+  enables. GREEN: replace `LogRetention` with `AwsCustomResource` and update
+  the owning research, tasks and wiki claims. Verified by the complete
+  `OpsStack` suite.
