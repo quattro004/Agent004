@@ -23,7 +23,7 @@
     "@jest/globals": "^30.5.2",
     "@types/aws-lambda": "^8.10.164",
     "@types/jest": "^30.0.0",
-    "@types/node": "24.19.2",
+    "@types/node": "26.6.11",
     "aws-cdk": "2.1149.0",
     "cross-env": "10.1.0",
     "esbuild": "^0.28.2",
