@@ -446,6 +446,13 @@ staged copy itself (`frontend-stack.test.ts`, build-marker exclusion).
 Do not set the flag globally through `CDK_CONTEXT_JSON`: it overrides
 per-`App` context, so that test could no longer opt back in.
 
+The infra Jest run points `TMPDIR`/`TMP`/`TEMP` at a private directory
+(`test/global-setup.ts`) and deletes it afterwards (`test/global-teardown.ts`),
+because every outdir-less `new cdk.App()` leaves a `cdk.out*` directory in
+`%TEMP%`; that leaked about 9.5 GB before the fix. Leftover
+`max-height-infra-jest-*` directories mean a run was killed before teardown,
+and are safe to delete.
+
 ## Root scripts are invisible to the toolchain
 
 `eslint.config.mjs` ignores both `scripts/` and `*.mjs`, and
