@@ -131,6 +131,11 @@ them.
   do not claim a strict ceiling from those limits alone. Reused Agents report lifetime `accumulatedUsage`,
   so prove per-invocation accounting before enabling reuse (see wiki
   `Source-Agent-Infra-Deployment-Review`).
+- A geographic Bedrock `us.` inference profile is not interchangeable with a
+  `global.` profile: grant the profile in the source Region and the underlying
+  foundation-model ARN in every US destination Region, conditionally through
+  `bedrock:InferenceProfileArn`. Never retain the global profile's Region-less
+  ARN pattern when adopting a `us.` model.
 - `ControlTable.putSession` creates only absent items. Updates/replacements must
   pass the previously read snapshot; a condition conflict is not success and
   must not replay model work that has already spent money.

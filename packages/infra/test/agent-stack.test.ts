@@ -217,18 +217,22 @@ describe('AgentStack (AgentCore Runtime, T024)', () => {
     });
   });
 
-  test('invokes the model only through the US profile, with the three-statement pattern (T140)', () => {
+  test('invokes the model only through the US profile in all destination Regions (T140)', () => {
     const invoke = statementsWith('bedrock:InvokeModel');
-    expect(invoke).toHaveLength(3);
+    expect(invoke).toHaveLength(2);
     const text = JSON.stringify(invoke);
     expect(text).toContain(`inference-profile/${PROFILE_ID}`);
-    expect(text).toContain(`arn:aws:bedrock:us-west-2::foundation-model/${FOUNDATION_MODEL}`);
-    expect(text).toContain(`arn:aws:bedrock:::foundation-model/${FOUNDATION_MODEL}`);
-    const unspecified = invoke.find((s) =>
-      JSON.stringify(s.Resource).includes('arn:aws:bedrock:::'),
+    const model = invoke.find(
+      (statement) =>
+        !JSON.stringify(statement.Resource).includes(`inference-profile/${PROFILE_ID}`),
     );
-    expect(unspecified?.Condition?.StringEquals).toMatchObject({
-      'aws:RequestedRegion': 'unspecified',
+    expect(([] as string[]).concat(model?.Resource as string | string[])).toEqual([
+      `arn:aws:bedrock:us-east-1::foundation-model/${FOUNDATION_MODEL}`,
+      `arn:aws:bedrock:us-east-2::foundation-model/${FOUNDATION_MODEL}`,
+      `arn:aws:bedrock:us-west-2::foundation-model/${FOUNDATION_MODEL}`,
+    ]);
+    expect(model?.Condition?.StringEquals).toEqual({
+      'bedrock:InferenceProfileArn': `arn:aws:bedrock:us-west-2:123456789012:inference-profile/${PROFILE_ID}`,
     });
     for (const s of invoke) {
       expect(([] as string[]).concat(s.Action).sort()).toEqual([

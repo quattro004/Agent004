@@ -22,6 +22,7 @@ const DOCKERFILE = 'packages/agent/Dockerfile';
 
 const FOUNDATION_MODEL = 'anthropic.claude-haiku-5-5';
 const INFERENCE_PROFILE = `us.${FOUNDATION_MODEL}`;
+const US_PROFILE_REGIONS = ['us-east-1', 'us-east-2', 'us-west-2'];
 
 const SSM_PARAMS = {
   SSM_PARAM_WEATHER_KEY: '/max-height/weather-api-key',
@@ -183,8 +184,9 @@ export class AgentStack extends cdk.Stack {
     const invoke = ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'];
     const profileArn = `arn:aws:bedrock:${this.region}:${this.account}:inference-profile/${INFERENCE_PROFILE}`;
 
-    // US cross-Region inference: the profile, the in-Region model through the
-    // profile, and the Region-less model ARN the US route resolves to (T140).
+    // Geographic US cross-Region inference requires the source profile and the
+    // foundation model in every destination Region. The profile condition keeps
+    // direct invocation of those regional model ARNs denied (T140).
     role.addToPolicy(
       new iam.PolicyStatement({
         actions: invoke,
@@ -195,22 +197,11 @@ export class AgentStack extends cdk.Stack {
     role.addToPolicy(
       new iam.PolicyStatement({
         actions: invoke,
-        resources: [`arn:aws:bedrock:${this.region}::foundation-model/${FOUNDATION_MODEL}`],
+        resources: US_PROFILE_REGIONS.map(
+          (region) => `arn:aws:bedrock:${region}::foundation-model/${FOUNDATION_MODEL}`,
+        ),
         conditions: {
           StringEquals: {
-            'aws:RequestedRegion': this.region,
-            'bedrock:InferenceProfileArn': profileArn,
-          },
-        },
-      }),
-    );
-    role.addToPolicy(
-      new iam.PolicyStatement({
-        actions: invoke,
-        resources: [`arn:aws:bedrock:::foundation-model/${FOUNDATION_MODEL}`],
-        conditions: {
-          StringEquals: {
-            'aws:RequestedRegion': 'unspecified',
             'bedrock:InferenceProfileArn': profileArn,
           },
         },
