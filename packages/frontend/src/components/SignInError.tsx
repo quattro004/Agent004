@@ -1,4 +1,3 @@
-import React from 'react';
 import { SIGN_IN_ERROR_MESSAGE } from '../config/copy';
 
 export interface SignInErrorProps {

@@ -40,6 +40,19 @@ updates:
       interval: weekly
     cooldown:
       default-days: 3
+    ignore:
+      # ADOT pins @opentelemetry/api 1.9.1 and registers the global tracer
+      # provider through it. API 1.10's getGlobal rejects a global registered
+      # by an older minor, so our spans (and Strands') would silently go to a
+      # no-op tracer. SDK 3.x requires API >=1.10. Lift both when an ADOT
+      # release moves to API 1.10 / SDK 3.
+      - dependency-name: '@opentelemetry/api'
+        versions: ['>=1.10.0']
+      - dependency-name: '@opentelemetry/sdk-trace'
+        versions: ['>=3.0.0']
+      # Types must match the Node 24 runtime (.nvmrc, Dockerfile node:24).
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
     groups:
       # Majors are left ungrouped so each one gets its own PR to review against
       # its changelog. Minors and patches arrive together.

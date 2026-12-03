@@ -165,6 +165,11 @@ tells the story, with dates and worked examples.
   still requires the vulnerable line (an exact pin or an unpatched major).
   A cross-major override must be scoped to that parent and its API
   compatibility verified with affected behavior tests.
+- **Keep `@opentelemetry/api` at the exact version ADOT pins.** ADOT
+  registers the global tracer provider through its own API copy, and a newer
+  API minor's `getGlobal` rejects an older-minor global, so our spans go to a
+  silent no-op tracer that no test catches. `pnpm peers check` must be clean
+  after any OpenTelemetry bump.
 - **No patch? Ask whether a fresh install would even have the package.** A
   lockfile can keep an optional peer that fresh resolution never adds. Probe
   with `pnpm add <parent>@<version> --lockfile-only` in an empty directory. A
@@ -430,6 +435,23 @@ run test asset synthesis concurrently. The package scripts and
 `publishSite` context test avoid that shared environment failure;
 do not re-enable parallel CDK/infra test staging without an
 equivalent Windows race check.
+
+Serializing is not enough on its own: the rename also fails with `EPERM`
+in a single in-band run, presumably when antivirus or the indexer still
+holds a handle on the freshly copied files. Any test `App` that synthesizes
+the agent image (or another directory asset) must pass
+`context: { 'aws:cdk:disable-asset-staging': true }`, as `app.test.ts`
+and `agent-stack.test.ts` do. The one exception is a test that asserts on the
+staged copy itself (`frontend-stack.test.ts`, build-marker exclusion).
+Do not set the flag globally through `CDK_CONTEXT_JSON`: it overrides
+per-`App` context, so that test could no longer opt back in.
+
+The infra Jest run points `TMPDIR`/`TMP`/`TEMP` at a private directory
+(`test/global-setup.ts`) and deletes it afterwards (`test/global-teardown.ts`),
+because every outdir-less `new cdk.App()` leaves a `cdk.out*` directory in
+`%TEMP%`; that leaked about 9.5 GB before the fix. Leftover
+`max-height-infra-jest-*` directories mean a run was killed before teardown,
+and are safe to delete.
 
 ## Root scripts are invisible to the toolchain
 

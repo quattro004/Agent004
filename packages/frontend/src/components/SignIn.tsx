@@ -1,4 +1,3 @@
-import React from 'react';
 import { DENIED_MESSAGE, SIGNED_OUT_MESSAGE } from '../config/copy';
 import { SignInError } from './SignInError';
 

@@ -1,5 +1,3 @@
-import React from 'react';
-
 /**
  * FR-053. Static content with no spend-bearing action, so it renders while
  * signed out. Every claim here is the one made in

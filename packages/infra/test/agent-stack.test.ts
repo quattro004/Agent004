@@ -17,7 +17,10 @@ interface PolicyStatement {
 }
 
 function build() {
-  const app = new cdk.App();
+  // Staging copies the image context to `asset.<hash>.tmp` and renames it,
+  // which fails intermittently on Windows with EPERM (AGENTS.md § Windows CDK
+  // test serialization).
+  const app = new cdk.App({ context: { 'aws:cdk:disable-asset-staging': true } });
   const deps = new cdk.Stack(app, 'Deps', { env });
   const userPool = new cognito.UserPool(deps, 'Pool');
   const userPoolClient = userPool.addClient('Client');
