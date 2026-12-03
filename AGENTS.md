@@ -165,6 +165,11 @@ tells the story, with dates and worked examples.
   still requires the vulnerable line (an exact pin or an unpatched major).
   A cross-major override must be scoped to that parent and its API
   compatibility verified with affected behavior tests.
+- **Keep `@opentelemetry/api` at the exact version ADOT pins.** ADOT
+  registers the global tracer provider through its own API copy, and a newer
+  API minor's `getGlobal` rejects an older-minor global, so our spans go to a
+  silent no-op tracer that no test catches. `pnpm peers check` must be clean
+  after any OpenTelemetry bump.
 - **No patch? Ask whether a fresh install would even have the package.** A
   lockfile can keep an optional peer that fresh resolution never adds. Probe
   with `pnpm add <parent>@<version> --lockfile-only` in an empty directory. A

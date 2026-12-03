@@ -74,7 +74,7 @@ importers:
         specifier: 0.13.0
         version: 0.13.0(supports-color@8.1.1)
       '@opentelemetry/api':
-        specifier: ^1.9.1
+        specifier: 1.9.1
         version: 1.9.1
       '@strands-agents/sdk':
         specifier: 1.26.0

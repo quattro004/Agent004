@@ -1,4 +1,4 @@
-import React, { useState, forwardRef, type KeyboardEvent, type ChangeEvent } from 'react';
+import { useState, forwardRef, type KeyboardEvent, type ChangeEvent } from 'react';
 import { MAX_MESSAGE_CHARS } from '../config/constants';
 
 export interface TextInputProps {
