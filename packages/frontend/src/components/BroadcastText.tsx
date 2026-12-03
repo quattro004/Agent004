@@ -1,4 +1,3 @@
-import React from 'react';
 import type { SearchSource } from '../stores/conversationStore';
 
 export interface BroadcastTextProps {

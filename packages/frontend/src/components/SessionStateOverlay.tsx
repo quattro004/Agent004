@@ -1,4 +1,3 @@
-import React from 'react';
 import { StaticNoise } from './StaticNoise';
 import { DENIED_MESSAGE } from '../config/copy';
 
