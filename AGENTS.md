@@ -436,6 +436,16 @@ run test asset synthesis concurrently. The package scripts and
 do not re-enable parallel CDK/infra test staging without an
 equivalent Windows race check.
 
+Serializing is not enough on its own: the rename also fails with `EPERM`
+in a single in-band run, presumably when antivirus or the indexer still
+holds a handle on the freshly copied files. Any test `App` that synthesizes
+the agent image (or another directory asset) must pass
+`context: { 'aws:cdk:disable-asset-staging': true }`, as `app.test.ts`
+and `agent-stack.test.ts` do. The one exception is a test that asserts on the
+staged copy itself (`frontend-stack.test.ts`, build-marker exclusion).
+Do not set the flag globally through `CDK_CONTEXT_JSON`: it overrides
+per-`App` context, so that test could no longer opt back in.
+
 ## Root scripts are invisible to the toolchain
 
 `eslint.config.mjs` ignores both `scripts/` and `*.mjs`, and
