@@ -24,7 +24,7 @@ reservation remain T166/T167.
 | Variable | Value | Source |
 | --- | --- | --- |
 | `AWS_REGION` | `us-west-2`. If the platform already sets it, the startup check asserts the value instead of setting it. | FR-031; `bin/app.ts` pins it |
-| `MODEL_ID` | The route adopted under Q2: `global.anthropic.claude-haiku-4-5-20251001-v1:0`, the Haiku 4.5 global inference profile (T144). The post-upgrade review (T152) may change it | Research Q0 and Q2; S0; T102 |
+| `MODEL_ID` | The route adopted under Q2: `us.anthropic.claude-haiku-5-5`, the Haiku 5.5 US inference profile (builder decision 2026-11-26). Live invocation and T174 verification remain required | Research Q0 and Q2; S0; T102 |
 | `MAX_OUTPUT_TOKENS` | `250` | `index.ts:97` (kept, Q2) |
 | `CONTROL_TABLE_NAME` | Table name from the Data stack | [data-model.md](../data-model.md) |
 | `MEMORY_ID` | `CfnMemory` ID from the Data stack | [memory-api.md](./memory-api.md) |
@@ -100,7 +100,7 @@ The breaker's estimate is a **floor**, not the bill: lines that are not per-turn
 
 | Action | Resource |
 | --- | --- |
-| `bedrock:InvokeModel`, `bedrock:InvokeModelWithResponseStream` | AWS's documented pattern for a global inference profile, in three statements (research § Q2, "IAM for T140"; T140): the profile ARN in `us-west-2` with `aws:RequestedRegion = us-west-2`; the `us-west-2` foundation-model ARN with that Region and `bedrock:InferenceProfileArn` = the profile; and the Region-less `arn:aws:bedrock:::foundation-model/...` ARN with `aws:RequestedRegion = unspecified` and the same profile condition. **P11 exception**: the global route cannot be limited to `us-west-2`; the profile condition is the scoping that remains. |
+| `bedrock:InvokeModel`, `bedrock:InvokeModelWithResponseStream` | AWS's geographic US profile pattern, in two statements (research § Q2, "IAM for T140"; T140): the profile ARN in `us-west-2` with `aws:RequestedRegion = us-west-2`; and the foundation-model ARNs in `us-east-1`, `us-east-2`, and `us-west-2`, conditioned by `bedrock:InferenceProfileArn` = the profile. The global-profile Region-less statement is deliberately absent because `MODEL_ID` uses `us.`. **P11 exception**: the geographic route cannot be limited to `us-west-2`; the adopted-profile condition is the scoping on every destination model. |
 | `bedrock:ListAsyncInvokes` | `*`, unless the service authorization reference offers a resource type (checked at task time). The warm-up probe calls it, and its error stops initialization, so without this grant `/ping` never reports healthy (`bedrock/warmup.ts`; `index.ts:282-312`; W26). It runs no model and bills nothing. |
 | `polly:SynthesizeSpeech` | `*`, with `aws:RequestedRegion = us-west-2`. Neural and Matthew are application settings: AWS documents no `polly:Engine` or `polly:VoiceId` IAM keys ([service authorization reference](https://docs.aws.amazon.com/service-authorization/latest/reference/list_polly.html), checked 2026-11-07). This corrects spec 001's frozen `contracts/polly-tts.md:202-210` example. |
 | `dynamodb:GetItem`, `PutItem`, `UpdateItem`, `DeleteItem` | The control table ARN |

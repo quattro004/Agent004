@@ -131,6 +131,11 @@ them.
   do not claim a strict ceiling from those limits alone. Reused Agents report lifetime `accumulatedUsage`,
   so prove per-invocation accounting before enabling reuse (see wiki
   `Source-Agent-Infra-Deployment-Review`).
+- A geographic Bedrock `us.` inference profile is not interchangeable with a
+  `global.` profile: grant the profile in the source Region and the underlying
+  foundation-model ARN in every US destination Region, conditionally through
+  `bedrock:InferenceProfileArn`. Never retain the global profile's Region-less
+  ARN pattern when adopting a `us.` model.
 - `ControlTable.putSession` creates only absent items. Updates/replacements must
   pass the previously read snapshot; a condition conflict is not success and
   must not replay model work that has already spent money.
@@ -159,6 +164,11 @@ tells the story, with dates and worked examples.
   Use an `overrides:` entry in `pnpm-workspace.yaml` (pnpm 11 reads them nowhere
   else). Two vulnerable major lines need a selector override per line; a
   convergence override (`"pkg@": <exact version>`) takes one exact version.
+- **A duplicate that is only stale needs `pnpm dedupe`, not an override.** When
+  a second copy (such as a second `@aws-sdk/core`) is held by a range the newer
+  copy already satisfies, `pnpm dedupe` collapses it with no override to remove
+  later; preview it with `pnpm dedupe --check`. Use an override only when a
+  range or exact pin actually excludes the version you want.
 - **An override is normally a one-time nudge.** Once the lockfile holds the
   patch, remove it in the same PR or the next one, and verify no resolved
   version changes and `pnpm audit` stays clean. Keep one only while a parent

@@ -25,7 +25,7 @@ const { loadRuntimeConfig, RuntimeConfigError } = await import('../../src/config
 function validEnv(): Record<string, string> {
   return {
     AWS_REGION: 'us-west-2',
-    MODEL_ID: 'global.anthropic.claude-haiku-4-5-20251001-v1:0',
+    MODEL_ID: 'us.anthropic.claude-haiku-5-5',
     MAX_OUTPUT_TOKENS: '250',
     CONTROL_TABLE_NAME: 'MaxHeightControl',
     MEMORY_ID: 'mem-123',
@@ -42,9 +42,9 @@ function validEnv(): Record<string, string> {
     HISTORY_WINDOW: '40',
     BREAKER_DEGRADE_MICRO_USD: '11000000',
     BREAKER_TRIP_MICRO_USD: '15000000',
-    PRICE_MODEL_INPUT_PER_MTOK_MICRO_USD: '1000000',
-    PRICE_MODEL_OUTPUT_PER_MTOK_MICRO_USD: '5000000',
-    PRICE_MODEL_CACHE_READ_PER_MTOK_MICRO_USD: '0',
+    PRICE_MODEL_INPUT_PER_MTOK_MICRO_USD: '100000',
+    PRICE_MODEL_OUTPUT_PER_MTOK_MICRO_USD: '500000',
+    PRICE_MODEL_CACHE_READ_PER_MTOK_MICRO_USD: '10000',
     PRICE_POLLY_PER_MCHAR_MICRO_USD: '4000000',
     PRICE_MEMORY_EVENT_MICRO_USD: '12',
     PRICE_MEMORY_RETRIEVAL_MICRO_USD: '500',

@@ -24,7 +24,7 @@ Record each one in [§ Results](#results) before the first spend-bearing stack d
 | # | Prerequisite | How | Source |
 | --- | --- | --- | --- |
 | 1 | Free plan end date and remaining credits | Read them in the Billing console. V-17's month must end before the plan does. | FR-028, SC-019 |
-| 2 | S0/Q2 model decision complete | Record S0, adopt Claude Haiku 4.5 for the first deployment, and defer S1 and the cheaper-candidate comparison to the post-upgrade model review. S2 runs after T121, not before this prerequisite. | research § Spikes, Q2; [s0-probe-matrix.md](./contracts/s0-probe-matrix.md); [s1-golden-set.md](./contracts/s1-golden-set.md) |
+| 2 | S0/Q2 model decision complete | Adopt Claude Haiku 5.5 through `us.anthropic.claude-haiku-5-5` for the first deployment. Verify one live Bedrock invocation and record the result before V-01. | research § Spikes, Q2; [s0-probe-matrix.md](./contracts/s0-probe-matrix.md); [s1-golden-set.md](./contracts/s1-golden-set.md) |
 | 3 | Cost projection at or below $16, gross of credits, or above it with a documented mitigation | Every human-read price is read and dated, including the Memory extraction cost | research § R-cost; SC-002, gate 1 |
 | 4 | Model access and quotas | The adopted model's Service Quotas in `us-west-2`, compared with spec 001's peak | research § R-deploy, Quotas |
 | 5 | One-time administrator setup | In CloudShell, as an administrator, once: `cdk bootstrap` for `us-west-2` and `us-east-1`. Create the deploy user, its deploy policy and the operator policy ([§ Operator permissions](#operator-permissions)), and the SSM parameters (row 7). | research § R-deploy (the `AdministratorAccess` default was accepted by the builder on 2026-11-13) |
@@ -65,7 +65,7 @@ Each step finishes before the next. `cdk deploy <stack>` also deploys any depend
 4. **`MaxHeight-Data`.**
 5. **`MaxHeight-Cognito`.** It needs prerequisites 7 to 9. The `idp-secret` custom resource fails the deploy if the secret is missing.
 6. **`MaxHeight-Agent`.** It builds the ARM64 image locally (prerequisite 6) and creates the runtime. Run V-01.
-7. **`MaxHeight-Ops`.** Confirm the `OpsAlarmTopic` subscription email and check that the four alarms exist (spend-control § Operations alarms). Until this step, a 100% alert reaches no hard stop.
+7. **`MaxHeight-Ops`.** Confirm the `OpsAlarmTopic` subscription email and check that the seven alarms exist (spend-control § Operations alarms). Until this step, a 100% alert reaches no hard stop.
 8. **Build the frontend.** Write the `VITE_*` values ([runtime-config.md](./contracts/runtime-config.md) § Frontend build) from the outputs file into `packages/frontend/.env.production.local`, which `.gitignore` covers. Then run `MAX_HEIGHT_DEPLOY=1 pnpm --filter @max-height/frontend run build` (PowerShell: `$env:MAX_HEIGHT_DEPLOY='1'` first). The build fails if any value is missing.
 9. **`MaxHeight-Frontend`.** Deploy it with `-c publishSite=true` added to the usual context. `BucketDeployment` then uploads `packages/frontend/dist` and invalidates `/*` (research § R-deploy). Without that flag the stack still creates the bucket and distribution but uploads nothing, and never reads `dist`; that is what makes steps 1–7 deployable from a clean checkout. Publishing is refused unless `dist` holds `index.html` and a `max-height-build.json` marker saying `{"deploy":true}`, which only a step 8 build writes (a compile-check build from `pnpm run validate` writes `false`). The marker is not uploaded.
 10. **GoDaddy `max` CNAME** to the `DistributionDomainName` output (csp-and-hosting § GoDaddy records). When `https://max.recipieces.com/` loads, run V-06.
@@ -261,7 +261,7 @@ After deploy step 11:
 ### V-16 Log retention (SC-011)
 
 - **Steps**: list every log group in `us-west-2` and `us-east-1`. The account hosts only this project.
-- **Expected**: every group has `retentionInDays` 14, and none is unset. This includes the runtime's group, every Lambda's group (CDK's own included), and `aws/spans` (research § R-obs).
+- **Expected**: every customer-created log group has `retentionInDays` 14, and none is unset. This includes the runtime's group and every Lambda's group (CDK's own included). `aws/spans` is AWS-X-Ray-created and reserved, so verify its 14-day retention with `PutRetentionPolicy` rather than creating or declaring the group (research § R-obs).
 
 ### V-17 One month's cost (SC-010, SC-019)
 

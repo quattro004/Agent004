@@ -16,6 +16,8 @@ export default tseslint.config(
       '*.cjs',
       '*.mjs',
       'scripts/',
+      // Local-only, gitignored deployment tooling (see .gitignore).
+      'packages/infra/scripts/',
     ],
   },
   {

@@ -23,7 +23,7 @@ The review's decisions ([research.md](./research.md)) set the technical approach
   - **In-session history.** One Strands `Agent` lives per counted session inside the runtime session's microVM, using the SDK's default 40-message sliding window.
   - **Long-term memory is un-deferred.** AgentCore Memory, with a 30-day rolling window that a scheduled pruner enforces, ships in the first deployment. This reverses the 2026-10-03 clarification and FR-014 (spec patch P-03).
 - **IaC (Q8).** CDK owns everything, which needs a constitution amendment to the IaC row.
-- **Text model (Q0, Q2).** The model is chosen after spike S0, a probe matrix of inference routes ([contracts/s0-probe-matrix.md](./contracts/s0-probe-matrix.md)). Any route S0 proves the account can invoke is eligible, in-Region or cross-Region (clarified 2026-10-30): the Free plan's documented lack of cross-Region support is recorded, not a rejection. The eligible candidates are Haiku 4.5 through its global or US profile (today's model), Nova 2 Lite through its US profile, and Nova Lite v1 in-Region; the two Nova models need amendment A2. Claude Haiku 5.5 is not available to this account (S0-4, S0-9).
+- **Text model (Q0, Q2).** The first deployment adopts Claude Haiku 5.5 through `us.anthropic.claude-haiku-5-5` (builder decision 2026-11-26). The route and account access require live verification in T174; the exact US Oregon pricing is $0.10 input / $0.50 output per 1M tokens, with $0.01 cache-read pricing.
 
 ## Technical Context
 

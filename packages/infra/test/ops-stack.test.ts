@@ -247,13 +247,16 @@ describe('OpsStack', () => {
       expect(config.DependsOn).toContain(logicalId('AWS::Logs::ResourcePolicy'));
     });
 
-    test('keeps aws/spans for 14 days, set once X-Ray has created the group', () => {
-      const retention = single('Custom::LogRetention');
-      expect(retention.Properties).toMatchObject({
-        LogGroupName: 'aws/spans',
-        RetentionInDays: 14,
-      });
-      expect(retention.DependsOn).toContain(logicalId('AWS::XRay::TransactionSearchConfig'));
+    test('sets aws/spans retention with PutRetentionPolicy instead of creating the reserved group', () => {
+      const { template } = synth();
+      const customResources = template.findResources('Custom::AWS');
+      const customText = JSON.stringify(customResources);
+
+      expect(customText).toContain('putRetentionPolicy');
+      expect(customText).toContain('aws/spans');
+      expect(customText).toContain('14');
+      expect(Object.keys(template.findResources('Custom::LogRetention'))).toHaveLength(0);
+      template.resourcePropertiesCountIs('AWS::Logs::LogGroup', { LogGroupName: 'aws/spans' }, 0);
     });
 
     test('is not created as a log group by the stack, which would make enabling fail', () => {

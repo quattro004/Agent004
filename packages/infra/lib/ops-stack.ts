@@ -9,6 +9,7 @@ import * as logs from 'aws-cdk-lib/aws-logs';
 import * as sns from 'aws-cdk-lib/aws-sns';
 import * as subscriptions from 'aws-cdk-lib/aws-sns-subscriptions';
 import * as xray from 'aws-cdk-lib/aws-xray';
+import * as customResources from 'aws-cdk-lib/custom-resources';
 import { Construct } from 'constructs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -154,10 +155,10 @@ export class OpsStack extends cdk.Stack {
 
   /**
    * research § R-obs: X-Ray writes spans to the `aws/spans` log group, at the
-   * default indexing percentage. X-Ray creates that group itself, and enabling
-   * fails if it already exists, so retention is set after the config, not by
-   * declaring the group. Deleting the stack disables Transaction Search but
-   * leaves `aws/spans` in place.
+   * default indexing percentage. X-Ray creates that group itself, and its name
+   * is reserved from customer creation. Put retention after enabling, but never
+   * call CreateLogGroup or declare the AWS-owned group. Deleting the stack
+   * disables Transaction Search but leaves `aws/spans` in place.
    */
   private enableTransactionSearch(): void {
     const { partition, region, account } = this;
@@ -187,9 +188,22 @@ export class OpsStack extends cdk.Stack {
     const config = new xray.CfnTransactionSearchConfig(this, 'TransactionSearch', {});
     config.addResourceDependency(policy);
 
-    const retention = new logs.LogRetention(this, 'SpansRetention', {
-      logGroupName: 'aws/spans',
-      retention: logs.RetentionDays.TWO_WEEKS,
+    const putRetentionPolicy = {
+      service: 'CloudWatchLogs',
+      action: 'putRetentionPolicy',
+      parameters: {
+        logGroupName: 'aws/spans',
+        retentionInDays: 14,
+      },
+      physicalResourceId: customResources.PhysicalResourceId.of('aws-spans-retention-14-days'),
+    };
+    const retention = new customResources.AwsCustomResource(this, 'SpansRetention', {
+      onCreate: putRetentionPolicy,
+      onUpdate: putRetentionPolicy,
+      policy: customResources.AwsCustomResourcePolicy.fromSdkCalls({
+        resources: [logGroupArn('aws/spans')],
+      }),
+      installLatestAwsSdk: false,
     });
     retention.node.addDependency(config);
   }

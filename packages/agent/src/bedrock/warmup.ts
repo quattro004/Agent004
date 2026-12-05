@@ -29,7 +29,7 @@ function getClient(): BedrockRuntimeClient {
  * `bedrock-runtime` host over the same client as `Converse`. The alternatives
  * were rejected: `CountTokens` is free but AWS documents Claude models offered
  * only through cross-Region inference — which is what
- * `global.anthropic.claude-haiku-4-5-*` is — as unsupported on
+ * Claude inference profiles are — as unsupported on
  * `bedrock-runtime`, and a small `maxTokens` invocation bills on every
  * container start, which this scale-to-zero project pays often.
  *
