@@ -258,5 +258,13 @@ describe('personality-gate golden-set', () => {
         expect(tc.mustAvoid.some((s: string) => /Max Headroom/i.test(s))).toBe(true);
       }
     });
+
+    it('should require the creator name when Max is asked who made him', () => {
+      const creatorCase = goldenTestCases.find(
+        (tc: GoldenTestCase) => tc.prompt === 'Who made you?',
+      );
+      expect(creatorCase?.mustInclude).toEqual(['Reese Hodge']);
+      expect(creatorCase?.mustAvoid).toEqual(expect.arrayContaining(['Anthropic', 'Amazon']));
+    });
   });
 });
