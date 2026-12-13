@@ -9,8 +9,13 @@ describe('buildSystemPrompt — reply length', () => {
 
   it('states a hard per-reply word limit with a shorter refusal rule', () => {
     expect(prompt).toContain('UNDER 80 WORDS');
-    expect(prompt).toContain('A refusal is one or two sentences.');
+    expect(prompt).toContain('A refusal is shorter still — 20 to 40 words.');
     expect(prompt).toContain('stay under 150 words of prose');
+  });
+
+  it('leaves no looser length rule for the model to fall back on', () => {
+    expect(prompt).not.toContain('200 words');
+    expect(prompt).not.toMatch(/split with a fake commercial break/);
   });
 
   it('demonstrates the target length with the bible §7 examples', () => {
