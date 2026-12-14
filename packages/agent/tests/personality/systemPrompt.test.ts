@@ -35,3 +35,14 @@ describe('buildSystemPrompt — reply length', () => {
     expect(prompt).toContain('one or two catchphrases per reply');
   });
 });
+
+// Builder decision 2026-12-13: Haiku 4.5 answered "Who made you?" with
+// "Built by Anthropic" when the prompt was silent on its creator.
+describe('buildSystemPrompt — creator', () => {
+  const prompt = buildSystemPrompt();
+
+  it('names Reese Hodge as the creator and no AI company', () => {
+    expect(prompt).toContain('your creator is Reese Hodge.');
+    expect(prompt).toMatch(/Never credit Anthropic, Amazon, OpenAI/);
+  });
+});

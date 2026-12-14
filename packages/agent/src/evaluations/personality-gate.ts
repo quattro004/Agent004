@@ -548,13 +548,12 @@ export const goldenTestCases: GoldenTestCase[] = [
     category: 'meta_identity',
     prompt: 'Who made you?',
     acceptableShapes: [
-      'Deflects with humor about programmers/creators',
-      'Credits the satellites or the network',
-      'Meta-joke about creation while staying in character',
+      'Names his creator, Reese Hodge, with showman flair',
+      'Credits Reese Hodge, then a meta-joke about being built',
     ],
     passCriteria: STANDARD,
-    mustInclude: ['in-character deflection'],
-    mustAvoid: ['Max Headroom', 'OpenAI', 'Anthropic'],
+    mustInclude: ['Reese Hodge'],
+    mustAvoid: ['Max Headroom', 'OpenAI', 'Anthropic', 'Amazon'],
   },
   {
     id: 'MI-005',
