@@ -16,9 +16,11 @@ export type LintRule =
   | 'broken-link'
   | 'metadata'
   | 'source-path'
+  | 'source-external'
   | 'filename'
   | 'page-length'
   | 'log-freshness'
+  | 'log-row-length'
   | 'table'
   | 'secret';
 
@@ -54,6 +56,11 @@ export const ALLOWED_TYPES = [
 export const ALLOWED_STATUSES = ['current', 'draft', 'superseded', 'deferred'];
 
 export const MAX_PAGE_LINES = 300;
+export const MAX_LOG_ROW_CHARS = 300;
+/** Historical Log rows before this date are frozen as-is (issue #121). */
+export const LOG_ROW_FREEZE_CUTOFF = '2026-12-16';
+
+const LOG_ENTRY_ROW = /^\|\s*\d+\s*\|\s*(\d{4}-\d{2}-\d{2})\s*\|/;
 
 /** Reached by navigation rather than by an inbound link. */
 const ORPHAN_EXEMPT = ['Home', '_Sidebar'];
@@ -204,10 +211,12 @@ export function lintWiki(pages: WikiPage[], options: LintOptions): Finding[] {
       add(p.name, 'orphan', `Nothing links to "${p.name}".`);
     }
 
-    // broken-link
-    for (const target of extractWikiLinks(p.content)) {
-      if (!names.has(target)) {
-        add(p.name, 'broken-link', `[[${target}]] does not resolve to a page.`);
+    // broken-link — Log is append-only history, so removed pages stay mentioned there
+    if (p.name !== 'Log') {
+      for (const target of extractWikiLinks(p.content)) {
+        if (!names.has(target)) {
+          add(p.name, 'broken-link', `[[${target}]] does not resolve to a page.`);
+        }
       }
     }
 
@@ -235,6 +244,19 @@ export function lintWiki(pages: WikiPage[], options: LintOptions): Finding[] {
           add(p.name, 'source-path', `Cited source "${source}" does not exist in the repo.`);
         }
       }
+
+      // source-external — Source-* pages are for external material only;
+      // in-repo files are linked directly from owning pages, not summarized.
+      if (
+        p.name.startsWith('Source-') &&
+        !meta.sources.some((source) => /^https?:\/\//.test(source))
+      ) {
+        add(
+          p.name,
+          'source-external',
+          'Source-* pages must cite at least one external URL; link in-repo files from the owning page instead.',
+        );
+      }
     }
 
     // page-length
@@ -256,17 +278,33 @@ export function lintWiki(pages: WikiPage[], options: LintOptions): Finding[] {
     }
   }
 
-  // log-freshness
+  // log-freshness & log-row-length
   if (!logPage) {
     add('Log', 'log-freshness', 'There is no Log page.');
-  } else if (newestUpdated) {
-    const newestLogEntry = newestDate(logPage.content);
-    if (!newestLogEntry || newestLogEntry < newestUpdated) {
-      add(
-        'Log',
-        'log-freshness',
-        `Newest Log entry (${newestLogEntry ?? 'none'}) is older than the newest page update (${newestUpdated}).`,
-      );
+  } else {
+    if (newestUpdated) {
+      const newestLogEntry = newestDate(logPage.content);
+      if (!newestLogEntry || newestLogEntry < newestUpdated) {
+        add(
+          'Log',
+          'log-freshness',
+          `Newest Log entry (${newestLogEntry ?? 'none'}) is older than the newest page update (${newestUpdated}).`,
+        );
+      }
+    }
+
+    const logLines = logPage.content.split(/\r\n|\r|\n/);
+    for (const [index, line] of logLines.entries()) {
+      const match = LOG_ENTRY_ROW.exec(line);
+      if (!match) continue;
+      const date = match[1];
+      if (date >= LOG_ROW_FREEZE_CUTOFF && line.length > MAX_LOG_ROW_CHARS) {
+        add(
+          'Log',
+          'log-row-length',
+          `Line ${index + 1} is ${line.length} characters (max ${MAX_LOG_ROW_CHARS}); keep new Log rows to one sentence stating why.`,
+        );
+      }
     }
   }
 

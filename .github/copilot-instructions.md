@@ -38,7 +38,14 @@ Source-of-truth order (highest authority first):
 
 Session start ritual: `git -C wiki pull`, then read the wiki's `Index`. Check
 the wiki's `Gotchas` page before rediscovering a known trap. The `wiki` skill
-carries this ritual and the ingest, query and record-a-trap workflows.
+carries this ritual and the ingest, query, trap, and removal workflows.
+
+A wiki page earns its place only if it holds **what someone would otherwise have
+to re-learn** — how Max Height works now, why it is that way, or what will bite
+you, and that is not already readable in one repo file. Update the **one** page
+that owns a fact and link from elsewhere; keep `Source-*` pages for external
+material still referenced by a Decision; keep `Log` and `Gotchas` to one line
+per entry; fold and delete pages whose subject is gone or superseded.
 
 ---
 

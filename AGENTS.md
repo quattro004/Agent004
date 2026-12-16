@@ -26,6 +26,12 @@ If behavior, thresholds, or architecture choices are not defined there, do not i
 
 ## The wiki
 
+> **What the wiki is for:** A page earns its place if it holds **what someone
+> would otherwise have to re-learn** — how Max Height works now, why it is that
+> way, or what will bite you, and that is not already readable in one repo file.
+> The wiki is where project knowledge learned by doing lives; it is not a
+> summary of what is already written down.
+
 The wiki is the project's compounding knowledge base. It is a **separate git
 repo** cloned to a gitignored `./wiki` directory. Its default branch is
 `master`, not `main`.
@@ -40,20 +46,23 @@ LLM co-evolve), three operations (ingest, query, lint), and an `Index` plus a
 pattern assumes you drop articles into a folder. Here, outside knowledge shows
 up because someone building on the project went and found it — AWS or SDK
 documentation, an upstream changelog, a GitHub issue that explains a behavior.
-Treat that the same as any other ingest: cite it, give it a `Source-*` page if
-it will be consulted again, and update whatever pages it affects. Research that
-only ever reaches a pull request description has evaporated.
+Treat that the same as any other ingest: cite it, give it a `Source-*` page
+only if it is an **external** source still referenced by a Decision, and update
+the one page that owns the fact. In-repo files are linked directly from the
+owning page, never summarized as `Source-*` pages. Research that only ever
+reaches a pull request description has evaporated.
 
 **Session start ritual:** `git -C wiki pull`, then read the wiki's `Index`
 page. Check `Gotchas` before rediscovering a known trap.
 
-The three workflows, documented in full on the wiki's `Wiki-Conventions` page
-and available as the **`wiki` skill** (`.github/skills/wiki/`, or the `/wiki`
+The workflows, documented in full on the wiki's `Wiki-Conventions` page and
+available as the **`wiki` skill** (`.github/skills/wiki/`, or the `/wiki`
 prompt):
 
-- **Ingest** — read the new source → write or refresh its `Source-*` page → update every affected `Concept-`, `Component-`, `Contract-`, `Decision-` and `Feature-` page → update `Index` → append to `Log` → `pnpm run wiki:lint` → push with plain `git`.
-- **Query** — read `Index` first, drill in, answer **with citations**. If the answer is durable, file it back as a new page.
-- **Record a trap** — write it on the page that owns it and link it from `Gotchas`, in the same change.
+- **Ingest** — read the new source → update the **one** page that owns the fact and link from elsewhere (only create/refresh a `Source-*` page for external sources still referenced by a Decision) → update `Index` → append a one-sentence row to `Log` stating _why_ (no edited-page lists) → `pnpm run wiki:lint` → push with plain `git`.
+- **Query** — read `Index` first, drill in, answer **with citations**. If the answer is durable, file it back on the owning page.
+- **Record a trap** — write it on the page that owns it and add a one-line pointer in `Gotchas`, in the same change; prune the `Gotchas` row once the trap is fixed in code.
+- **Remove stale pages** — removal is a normal operation. Fold any lasting conclusion into the owning Decision or Component and delete pages whose subject is gone or superseded, rather than marking them historical.
 
 **Wiki or Spec Kit?** Use Spec Kit (`specs/NNN-*`, feature branch, full
 pipeline) for a new user-facing capability, a new AWS resource or cost-model
@@ -130,7 +139,7 @@ them.
   loop. SDK invocation limits are checked between turns and can overshoot;
   do not claim a strict ceiling from those limits alone. Reused Agents report lifetime `accumulatedUsage`,
   so prove per-invocation accounting before enabling reuse (see wiki
-  `Source-Agent-Infra-Deployment-Review`).
+  `Component-Agent-Runtime`).
 - A geographic Bedrock `us.` inference profile is not interchangeable with a
   `global.` profile: grant the profile in the source Region and the underlying
   foundation-model ARN in every US destination Region, conditionally through
@@ -265,11 +274,12 @@ below.
 
 ## Trust, but verify, task status and wiki claims
 
-A task marked `[x]` in `tasks.md` is a claim, not proof (the wiki's
-`Source-Tasks-001` has the cases). Before building on one, confirm the code
-exists — grep for the import, not just the `package.json` entry. When you find
-drift, record it in the deviations table at the top of `tasks.md` (`C1`, `C2`, …)
-and split the task rather than silently re-scoping it.
+A task marked `[x]` in `tasks.md` is a claim, not proof (see the deviations
+table in `specs/001-max-height-ai-character/tasks.md` and wiki `Gotchas`).
+Before building on one, confirm the code exists — grep for the import, not just
+the `package.json` entry. When you find drift, record it in the deviations table
+at the top of `tasks.md` (`C1`, `C2`, …) and split the task rather than silently
+re-scoping it.
 
 **A wiki page is a claim too.** It is the best current summary, not proof: the
 wiki has recorded APIs that never existed (`Source-Strands-Harness-SDK-Docs`,

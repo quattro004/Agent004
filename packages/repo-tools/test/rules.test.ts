@@ -93,6 +93,15 @@ describe('lintWiki', () => {
         expect.objectContaining({ page: 'Home', rule: 'broken-link' }),
       );
     });
+
+    it('exempts Log so append-only history stays intact when pages are removed', () => {
+      const pages = baseWiki();
+      pages[2] = page(
+        'Log',
+        '# Log\n\n| # | Date | Change |\n| --- | --- | --- |\n| 1 | 2026-09-26 | Added [[Deleted-Page]]. |',
+      );
+      expect(lintWiki(pages, ok).filter((f) => f.rule === 'broken-link')).toEqual([]);
+    });
   });
 
   describe('rule: metadata', () => {
@@ -339,6 +348,70 @@ describe('lintWiki', () => {
         '# Guide: Local Setup\n\nBuilt 2026-09-26 with pnpm 11.24.0.\n\n[[Home]] [[Index]]',
       );
       expect(rulesFired(pages)).not.toContain('secret');
+    });
+  });
+
+  describe('rule: source-external', () => {
+    it('fails when a Source-* page cites only repo-relative sources', () => {
+      const pages = baseWiki();
+      const sourceMeta = META.replace('type: guide', 'type: source');
+      pages.push(page('Source-Local-Doc', '# Source\n\n[[Home]] [[Index]]', sourceMeta));
+      pages[1] = page(
+        'Index',
+        '# Index\n\n- [[Home]]\n- [[Log]]\n- [[Guide-Local-Setup]]\n- [[Source-Local-Doc]]\n- Index',
+      );
+      expect(lintWiki(pages, ok)).toContainEqual(
+        expect.objectContaining({ page: 'Source-Local-Doc', rule: 'source-external' }),
+      );
+    });
+
+    it('passes when a Source-* page cites at least one external URL', () => {
+      const pages = baseWiki();
+      const sourceMeta = META.replace('type: guide', 'type: source').replace(
+        '  - README.md',
+        '  - https://docs.aws.amazon.com/polly/latest/dg/what-is.html',
+      );
+      pages.push(page('Source-Amazon-Polly', '# Source\n\n[[Home]] [[Index]]', sourceMeta));
+      pages[1] = page(
+        'Index',
+        '# Index\n\n- [[Home]]\n- [[Log]]\n- [[Guide-Local-Setup]]\n- [[Source-Amazon-Polly]]\n- Index',
+      );
+      expect(rulesFired(pages)).not.toContain('source-external');
+    });
+  });
+
+  describe('rule: log-row-length', () => {
+    it('fails when a new Log row on or after 2026-12-16 exceeds 300 characters', () => {
+      const pages = baseWiki();
+      const longChange = 'A'.repeat(300);
+      pages[2] = page(
+        'Log',
+        `# Log\n\n| # | Date | Change |\n| --- | --- | --- |\n| 112 | 2026-12-16 | ${longChange} |`,
+        META.replace('updated: 2026-09-26', 'updated: 2026-12-16'),
+      );
+      expect(lintWiki(pages, ok)).toContainEqual(
+        expect.objectContaining({ page: 'Log', rule: 'log-row-length' }),
+      );
+    });
+
+    it('ignores frozen historical Log rows dated before 2026-12-16', () => {
+      const pages = baseWiki();
+      const longChange = 'A'.repeat(500);
+      pages[2] = page(
+        'Log',
+        `# Log\n\n| # | Date | Change |\n| --- | --- | --- |\n| 111 | 2026-12-14 | ${longChange} |`,
+      );
+      expect(rulesFired(pages)).not.toContain('log-row-length');
+    });
+
+    it('passes for a concise one-line Log row dated on or after 2026-12-16', () => {
+      const pages = baseWiki();
+      pages[2] = page(
+        'Log',
+        '# Log\n\n| # | Date | Change |\n| --- | --- | --- |\n| 112 | 2026-12-16 | Removed duplicate in-repo Source-* summaries and folded unadopted research into owning decisions. |',
+        META.replace('updated: 2026-09-26', 'updated: 2026-12-16'),
+      );
+      expect(rulesFired(pages)).not.toContain('log-row-length');
     });
   });
 });
