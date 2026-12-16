@@ -47,6 +47,11 @@ vi.mock('../src/voice/pollyStream.js', async (importOriginal) => {
   };
 });
 
+vi.mock('../src/memory/agentCoreMemoryClient.js', async () => {
+  const { emptyMemoryClient } = await import('./fixtures/memory.js');
+  return { createAgentCoreMemoryClient: emptyMemoryClient };
+});
+
 const { __test } = await import('../src/index.js');
 
 /** Headers for a friend, optionally on a particular runtime session. */

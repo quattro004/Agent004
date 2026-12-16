@@ -7,7 +7,7 @@
  * `stream`, and a limit stop has to end the turn as an error rather than be
  * presented to the friend as a complete reply.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { testRuntimeConfig } from './fixtures/runtimeConfig.js';
 import { fakeControlTable, type FakeControlTable } from './fixtures/controlTable.js';
 import { makeReq, TEST_SUB } from './fixtures/http.js';
@@ -56,6 +56,10 @@ vi.mock('../src/memory/agentCoreMemoryClient.js', () => ({
 }));
 
 const { __test } = await import('../src/index.js');
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 async function turn(body: unknown) {
   const double = makeRes();
@@ -174,25 +178,31 @@ describe('handleInvocations — approved per-turn bounds', () => {
     expect(personality.buildSystemPrompt).toHaveBeenCalledWith({ displayAlias: undefined });
   });
 
-  it.each(['limitTurns', 'limitOutputTokens', 'limitTotalTokens'])(
-    'ends the turn as an error when the SDK stops on %s',
-    async (stopReason) => {
-      streamMock.mockImplementation(
-        streamOf(['partial'], {
-          stopReason,
-          usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
-        }),
-      );
+  it.each([
+    ['limitTurns', 'model call'],
+    ['limitOutputTokens', 'generated token'],
+    ['limitTotalTokens', 'billed token'],
+  ])('ends the turn as an error when the SDK stops on %s', async (stopReason, ceiling) => {
+    streamMock.mockImplementation(
+      streamOf(['partial'], {
+        stopReason,
+        usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+      }),
+    );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-      const { events, raw } = await turn({ message: 'hi' });
+    const { events, raw } = await turn({ message: 'hi' });
 
-      expect(events().at(-1)).toMatchObject({ type: 'error', code: 'session_cap_exceeded' });
-      expect(raw()).not.toContain('"type":"done"');
-      // The ceiling that stopped us is an internal figure; the friend gets
-      // Max's voice, not our accounting.
-      expect(raw()).not.toContain(stopReason);
-    },
-  );
+    expect(warn).toHaveBeenCalledWith(
+      `Turn stopped early: the per-turn ${ceiling} ceiling was reached`,
+    );
+
+    expect(events().at(-1)).toMatchObject({ type: 'error', code: 'session_cap_exceeded' });
+    expect(raw()).not.toContain('"type":"done"');
+    // The ceiling that stopped us is an internal figure; the friend gets
+    // Max's voice, not our accounting.
+    expect(raw()).not.toContain(stopReason);
+  });
 
   it('still counts the billed work of a limit-stopped turn', async () => {
     streamMock.mockImplementation(
@@ -201,8 +211,13 @@ describe('handleInvocations — approved per-turn bounds', () => {
         usage: { inputTokens: 10, outputTokens: 40, totalTokens: 50 },
       }),
     );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     await turn({ message: 'hi' });
+
+    expect(warn).toHaveBeenCalledWith(
+      'Turn stopped early: the per-turn billed token ceiling was reached',
+    );
 
     // Spending money and not counting it is the failure mode that matters.
     expect(table.sessions.get(TEST_SUB)!.conversationalTokens).toBeGreaterThanOrEqual(40);
@@ -219,8 +234,11 @@ describe('handleInvocations — approved per-turn bounds', () => {
         }),
     }));
 
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
     const { events } = await turn({ message: 'hi' });
 
+    expect(warn).toHaveBeenCalledWith('Turn abandoned at the 20ms deadline');
     expect(events().at(-1)).toMatchObject({
       type: 'error',
       code: 'turn_deadline',
@@ -243,8 +261,11 @@ describe('handleInvocations — approved per-turn bounds', () => {
       };
     });
 
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
     await turn({ message: 'hi' });
 
     expect(signal?.aborted).toBe(true);
+    expect(warn).toHaveBeenCalledWith('Turn abandoned at the 20ms deadline');
   });
 });

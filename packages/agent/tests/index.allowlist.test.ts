@@ -10,7 +10,7 @@
  * It runs only when a counted session opens. A conversation already underway
  * when the removal happens is left alone, and ends on its own 30-minute cap.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { testRuntimeConfig } from './fixtures/runtimeConfig.js';
 import { makeReq, bearerHeaders, TEST_SUB, TEST_RUNTIME_SESSION_ID } from './fixtures/http.js';
 import { makeRes } from './fixtures/sse.js';
@@ -50,7 +50,16 @@ vi.mock('../src/voice/pollyStream.js', async (importOriginal) => {
   return { ...actual, synthesizeToAudioEvents: synthesize };
 });
 
+vi.mock('../src/memory/agentCoreMemoryClient.js', async () => {
+  const { emptyMemoryClient } = await import('./fixtures/memory.js');
+  return { createAgentCoreMemoryClient: emptyMemoryClient };
+});
+
 const { __test } = await import('../src/index.js');
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 function install(overrides: Parameters<typeof fakeControlTable>[0] = {}): FakeControlTable {
   const table = fakeControlTable(overrides);
@@ -152,21 +161,28 @@ describe('handleInvocations — the allowlist at session open', () => {
   it('fails closed when the list cannot be read', async () => {
     const table = install({ allow: null });
     table.getAllow.mockRejectedValue(new Error('ProvisionedThroughputExceededException'));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const { events } = await turn();
 
     expect(errorCodeOf(events)).toBe('internal');
     expect(streamMock).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledWith(
+      'Could not read the allowlist:',
+      expect.objectContaining({ message: 'ProvisionedThroughputExceededException' }),
+    );
   });
 
   it('refuses a halted system before it reads the list', async () => {
     const table = install({
       halt: { haltedAt: '2026-11-17T00:00:00.000Z', reason: 'budget-100' },
     });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const { events } = await turn();
 
     expect(errorCodeOf(events)).toBe('halted');
     expect(table.getFriend).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith('Refusing: halted at 2026-11-17T00:00:00.000Z (budget-100)');
   });
 });

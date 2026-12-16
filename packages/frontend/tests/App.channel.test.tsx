@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, act, cleanup, waitFor } from '@testing-library/react';
 
 vi.mock('../src/components/CrtFrame', () => ({
   CrtFrame: ({
@@ -292,7 +292,7 @@ describe('App — channel knob', () => {
 
     fireEvent.click(screen.getByTestId('tv-knob'));
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockPlayGreeting).toHaveBeenCalledTimes(1);
       expect(screen.getByTestId('avatar-frame')).toHaveAttribute('data-theme', 'retro');
       expect(screen.getByTestId('channel-knob')).not.toBeDisabled();
@@ -300,7 +300,7 @@ describe('App — channel knob', () => {
 
     fireEvent.click(screen.getByTestId('channel-knob'));
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockCancel).toHaveBeenCalled();
       expect(mockAudioCancel).toHaveBeenCalled();
       expect(mockStopGreeting).toHaveBeenCalledTimes(1);
@@ -311,13 +311,13 @@ describe('App — channel knob', () => {
     });
 
     fireEvent.click(screen.getByTestId('channel-knob'));
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByTestId('avatar-frame')).toHaveAttribute('data-theme', 'cartoon');
       expect(localStorage.getItem('avatarThemeIndex')).toBe('2');
     });
 
     fireEvent.click(screen.getByTestId('channel-knob'));
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByTestId('avatar-frame')).toHaveAttribute('data-theme', 'retro');
       expect(localStorage.getItem('avatarThemeIndex')).toBe('0');
     });
@@ -327,7 +327,7 @@ describe('App — channel knob', () => {
     render(<App />);
     fireEvent.click(screen.getByTestId('tv-knob'));
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockPlayGreeting.mock.calls.length).toBeGreaterThan(callsBeforeUnmount);
       expect(screen.getByTestId('avatar-frame')).toHaveAttribute('data-theme', 'retro');
     });

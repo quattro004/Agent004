@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, act, cleanup, waitFor } from '@testing-library/react';
 
 // === Mocks for child components (copied/adapted from App.test.tsx) ===
 
@@ -291,7 +291,7 @@ describe('App — Tune-In Sequence (off → tuning → settling → on)', () => 
 
     fireEvent.click(screen.getByTestId('tv-knob'));
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByTestId('tuning-overlay')).toBeInTheDocument();
     });
     expect(mockPlayStatic).not.toHaveBeenCalled();
@@ -310,7 +310,7 @@ describe('App — Tune-In Sequence (off → tuning → settling → on)', () => 
       await initDeferred.promise;
     });
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockPlayStatic).toHaveBeenCalledTimes(1);
     });
     expect(mockPlayStatic).toHaveBeenCalledWith();
@@ -321,7 +321,7 @@ describe('App — Tune-In Sequence (off → tuning → settling → on)', () => 
     render(<App />);
 
     fireEvent.click(screen.getByTestId('tv-knob'));
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByTestId('tuning-overlay')).toBeInTheDocument();
     });
 
@@ -334,7 +334,7 @@ describe('App — Tune-In Sequence (off → tuning → settling → on)', () => 
     render(<App />);
 
     fireEvent.click(screen.getByTestId('tv-knob'));
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByTestId('tuning-overlay')).toBeInTheDocument();
     });
 
@@ -348,7 +348,7 @@ describe('App — Tune-In Sequence (off → tuning → settling → on)', () => 
     fireEvent.click(screen.getByTestId('tv-knob'));
 
     // After TUNING_DURATION_MS (60ms): tuning overlay gone, glitch overlay visible.
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.queryByTestId('tuning-overlay')).not.toBeInTheDocument();
       expect(screen.getByTestId('tune-in-glitch')).toBeInTheDocument();
       // Avatar appears in settling so the glitch frames have something to show.
@@ -364,7 +364,7 @@ describe('App — Tune-In Sequence (off → tuning → settling → on)', () => 
 
     fireEvent.click(screen.getByTestId('tv-knob'));
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockPlayStatic).toHaveBeenCalled();
     });
 
@@ -382,7 +382,7 @@ describe('App — Tune-In Sequence (off → tuning → settling → on)', () => 
       await preloadDeferred.promise;
     });
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.queryByTestId('tuning-overlay')).not.toBeInTheDocument();
       expect(screen.getByTestId('tune-in-glitch')).toBeInTheDocument();
     });
@@ -396,7 +396,7 @@ describe('App — Tune-In Sequence (off → tuning → settling → on)', () => 
 
     // Wait into the settling window and observe that the avatar is forced
     // to the glitch frame at some point (so the user actually sees Max glitch).
-    await vi.waitFor(
+    await waitFor(
       () => {
         expect(screen.getByTestId('avatar-frame').getAttribute('data-frame')).toBe('glitch');
       },
@@ -409,7 +409,7 @@ describe('App — Tune-In Sequence (off → tuning → settling → on)', () => 
     render(<App />);
 
     fireEvent.click(screen.getByTestId('tv-knob'));
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByTestId('tune-in-glitch')).toBeInTheDocument();
     });
 
@@ -423,7 +423,7 @@ describe('App — Tune-In Sequence (off → tuning → settling → on)', () => 
     fireEvent.click(screen.getByTestId('tv-knob'));
 
     // After TUNING + SETTLING (~90ms): fully on, greeting kicks off.
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByTestId('tv-knob').getAttribute('data-is-on')).toBe('true');
       expect(screen.queryByTestId('tune-in-glitch')).not.toBeInTheDocument();
       expect(mockPlayGreeting).toHaveBeenCalledWith(defaultPreloadedGreeting);
@@ -441,13 +441,13 @@ describe('App — Tune-In Sequence (off → tuning → settling → on)', () => 
     // Both conditions are polled in a single synchronous callback, so tuning is
     // observed in progress without depending on how much wall-clock time has
     // elapsed between two awaits.
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockPlayStatic).toHaveBeenCalled();
       expect(screen.getByTestId('tuning-overlay')).toBeInTheDocument();
     });
 
     // The hung preload must not stall the sequence — the max timeout takes over.
-    await vi.waitFor(
+    await waitFor(
       () => {
         expect(screen.queryByTestId('tuning-overlay')).not.toBeInTheDocument();
         expect(mockStopStatic).toHaveBeenCalled();
@@ -455,7 +455,7 @@ describe('App — Tune-In Sequence (off → tuning → settling → on)', () => 
       { timeout: 2000 },
     );
 
-    await vi.waitFor(
+    await waitFor(
       () => {
         expect(screen.getByTestId('tv-knob').getAttribute('data-is-on')).toBe('true');
         // null: the preload never delivered a buffer, so playback used the fallback.
@@ -471,13 +471,13 @@ describe('App — Tune-In Sequence (off → tuning → settling → on)', () => 
 
     const knob = screen.getByTestId('tv-knob');
     fireEvent.click(knob);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByTestId('tuning-overlay')).toBeInTheDocument();
     });
 
     fireEvent.click(knob);
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockStopStatic).toHaveBeenCalled();
       expect(screen.queryByTestId('tuning-overlay')).not.toBeInTheDocument();
     });
@@ -493,7 +493,7 @@ describe('App — Tune-In Sequence (off → tuning → settling → on)', () => 
 
     const knob = screen.getByTestId('tv-knob');
     fireEvent.click(knob);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByTestId('tuning-overlay')).toBeInTheDocument();
     });
 
@@ -517,7 +517,7 @@ describe('App — Tune-In Sequence (off → tuning → settling → on)', () => 
 
     expect(mockAudioInit).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('tv-knob'));
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockAudioInit).toHaveBeenCalled();
     });
   });

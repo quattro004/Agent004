@@ -390,6 +390,7 @@ describe('startup sequence (spec 003 T015, deviation C17)', () => {
       new Promise<object>((resolve) => (release = () => resolve({}))),
     );
     const exit = vi.fn();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
 
     const { server, ready } = mod.start({ port: 0, exit });
     try {
@@ -398,7 +399,9 @@ describe('startup sequence (spec 003 T015, deviation C17)', () => {
       await ready;
       expect(await httpPing(server)).toBe(200);
       expect(exit).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledWith('Max Height agent listening on port 0');
     } finally {
+      log.mockRestore();
       server.close();
     }
   });

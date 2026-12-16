@@ -39,6 +39,10 @@ function buildStack(props: { publishSite?: boolean; siteContentPath?: string } =
     env: { account: '123456789012', region: 'us-east-1' },
     crossRegionReferences: true,
   });
+  cdk.Validations.of(certificateStack).acknowledge({
+    id: 'CloudFormation-Validate::F0001',
+    reason: 'Test stand-in that only imports a certificate ARN, so it has no resources.',
+  });
   const certificate = acm.Certificate.fromCertificateArn(
     certificateStack,
     'Certificate',

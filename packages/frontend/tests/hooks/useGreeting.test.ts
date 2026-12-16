@@ -86,6 +86,7 @@ describe('useGreeting', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it('should export a createUseGreeting function', async () => {
@@ -299,6 +300,7 @@ describe('useGreeting', () => {
 
   it('should return null gracefully on fetch failure', async () => {
     const { createUseGreeting } = await import('../../src/hooks/useGreeting');
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
     mockFetch.mockRejectedValueOnce(new Error('Network error'));
 
@@ -306,6 +308,10 @@ describe('useGreeting', () => {
     const result = await greeting.playGreeting();
 
     expect(result).toBeNull();
+    expect(consoleError).toHaveBeenCalledWith(
+      '[useGreeting] Failed to preload greeting',
+      expect.objectContaining({ message: 'Network error' }),
+    );
   });
 
   it('should cache manifest after first fetch', async () => {

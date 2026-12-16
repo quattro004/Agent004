@@ -95,7 +95,12 @@ function records(
 }
 
 describe('memory pruner', () => {
+  let consoleWarn: ReturnType<typeof jest.spyOn>;
+  let consoleError: ReturnType<typeof jest.spyOn>;
+
   beforeEach(() => {
+    consoleWarn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     ddbSend.mockReset().mockResolvedValue({ Items: [friendItem('friend-1')] });
     memorySend.mockReset().mockImplementation(async (command) => {
       if (commandName(command) === 'ListMemoryRecordsCommand') return records([]);
@@ -104,6 +109,8 @@ describe('memory pruner', () => {
   });
 
   afterEach(() => {
+    consoleWarn.mockRestore();
+    consoleError.mockRestore();
     for (const key of Object.keys(ENV)) delete process.env[key];
   });
 
@@ -180,6 +187,9 @@ describe('memory pruner', () => {
 
       expect(callsNamed(memorySend, 'BatchDeleteMemoryRecordsCommand')).toHaveLength(0);
       expect(summary.undatable).toBe(1);
+      expect(consoleWarn).toHaveBeenCalledWith(
+        JSON.stringify({ event: 'memory_pruner.undatable', count: 1 }),
+      );
     });
 
     test('lists every page before it stops', async () => {
@@ -306,6 +316,12 @@ describe('memory pruner', () => {
       expect(callsNamed(memorySend, 'ListMemoryRecordsCommand')).toHaveLength(3);
       // The two that worked are still stamped; only the failure is left undone.
       expect(callsNamed(ddbSend, 'UpdateItemCommand')).toHaveLength(2);
+      // The log names the failure, never the friend.
+      expect(consoleError).toHaveBeenCalledTimes(1);
+      expect(consoleError).toHaveBeenCalledWith(
+        JSON.stringify({ event: 'memory_pruner.friend_failed', reason: 'ThrottlingException' }),
+      );
+      expect(String(consoleError.mock.calls[0][0])).not.toContain('friend-2');
     });
 
     // BatchDeleteMemoryRecords reports per-record failures in the response
@@ -326,6 +342,9 @@ describe('memory pruner', () => {
       await expect(handler({})).rejects.toThrow(/1 of 1/);
 
       expect(callsNamed(ddbSend, 'UpdateItemCommand')).toHaveLength(0);
+      expect(consoleError).toHaveBeenCalledWith(
+        expect.stringContaining('"event":"memory_pruner.friend_failed"'),
+      );
     });
 
     test('refuses to run without its configuration', async () => {
