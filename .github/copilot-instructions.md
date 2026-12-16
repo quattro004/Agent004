@@ -36,9 +36,12 @@ Source-of-truth order (highest authority first):
 3. `specs/` — feature specifications. Authoritative for a feature _while it is being implemented_; frozen and point-in-time afterwards.
 4. `docs/` — supporting design documents. Useful background only.
 
-Session start ritual: `git -C wiki pull`, then read the wiki's `Index`. Check
-the wiki's `Gotchas` page before rediscovering a known trap. The `wiki` skill
-carries this ritual and the ingest, query, trap, and removal workflows.
+Session start ritual: ensure `./wiki` is cloned (clone it if missing), run
+`git -C wiki fetch origin` and `git -C wiki status -sb` to check for local
+changes or upstream commits, and fast-forward with `git -C wiki pull --ff-only`
+if clean and behind; then read the wiki's `Index`. Check the wiki's `Gotchas`
+page before rediscovering a known trap. The `wiki` skill carries this ritual and
+the ingest, query, trap, and removal workflows.
 
 A wiki page earns its place only if it holds **what someone would otherwise have
 to re-learn** — how Max Height works now, why it is that way, or what will bite
@@ -156,7 +159,8 @@ its own — only the linter, which enforces conventions git knows nothing about:
 
 ```sh
 git clone https://github.com/quattro004/Agent004.wiki.git wiki   # first time
-git -C wiki pull                                                 # update
+git -C wiki fetch origin && git -C wiki status -sb               # check state
+git -C wiki pull --ff-only                                       # update if clean & behind
 git -C wiki add -A; git -C wiki commit -m "Message"; git -C wiki push
 ```
 

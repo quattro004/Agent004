@@ -22,16 +22,33 @@ copy is the one human contributors editing in the browser will see.
 
 ## Before anything else
 
-```sh
-git -C wiki pull
-```
+1. Check whether `./wiki` exists. If not, clone it first:
 
-Then read `wiki/Index.md`. It lists every page. Check `wiki/Gotchas.md` before
-rediscovering a known trap.
+   ```sh
+   git clone https://github.com/quattro004/Agent004.wiki.git wiki
+   ```
 
-If `./wiki` does not exist, clone it:
-`git clone https://github.com/quattro004/Agent004.wiki.git wiki`. An **empty**
-wiki cannot be cloned at all — the first page must be created in the browser.
+   An **empty** wiki cannot be cloned at all — the first page must be created in
+   the browser.
+
+2. Fetch remote changes and inspect local state before pulling:
+
+   ```sh
+   git -C wiki fetch origin
+   git -C wiki status -sb
+   ```
+
+   If the working tree is clean and `status -sb` shows `[behind N]`, fast-forward:
+
+   ```sh
+   git -C wiki pull --ff-only
+   ```
+
+   If there are uncommitted changes or unpushed commits, inspect them before
+   pulling so you do not clobber or merge over local work.
+
+3. Read `wiki/Index.md` (it lists every page) and check `wiki/Gotchas.md` before
+   rediscovering a known trap.
 
 ## The workflows
 

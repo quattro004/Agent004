@@ -52,7 +52,9 @@ the one page that owns the fact. In-repo files are linked directly from the
 owning page, never summarized as `Source-*` pages. Research that only ever
 reaches a pull request description has evaporated.
 
-**Session start ritual:** `git -C wiki pull`, then read the wiki's `Index`
+**Session start ritual:** ensure `./wiki` is cloned, run
+`git -C wiki fetch origin` and `git -C wiki status -sb`, and fast-forward with
+`git -C wiki pull --ff-only` if clean and behind; then read the wiki's `Index`
 page. Check `Gotchas` before rediscovering a known trap.
 
 The workflows, documented in full on the wiki's `Wiki-Conventions` page and
@@ -97,7 +99,8 @@ its own — use `git -C wiki` and you cannot mistake it for the main repo:
 
 ```sh
 git clone https://github.com/quattro004/Agent004.wiki.git wiki   # first time
-git -C wiki pull                                                 # update
+git -C wiki fetch origin && git -C wiki status -sb               # check state
+git -C wiki pull --ff-only                                       # update if clean & behind
 git -C wiki add -A; git -C wiki commit -m "Message"; git -C wiki push
 ```
 
