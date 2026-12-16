@@ -45,6 +45,11 @@ vi.mock('../src/voice/pollyStream.js', async (importOriginal) => {
   return { ...actual, synthesizeToAudioEvents: synthesizeMock };
 });
 
+vi.mock('../src/memory/agentCoreMemoryClient.js', async () => {
+  const { emptyMemoryClient } = await import('./fixtures/memory.js');
+  return { createAgentCoreMemoryClient: emptyMemoryClient };
+});
+
 const { __test } = await import('../src/index.js');
 
 async function invoke(body: unknown, headers?: Record<string, string>) {

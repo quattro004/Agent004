@@ -447,6 +447,30 @@ should cite where it lives. When something reaches the wiki, follow the ingest
 workflow — update `Index`, append to `Log`, run `pnpm run wiki:lint` — and get
 approval before pushing, because wiki pushes are live and public.
 
+## Test output is a signal — keep it silent
+
+A passing `pnpm run validate` prints no console output from tests, so any new
+line is news. Keep it that way:
+
+- **Audit with `npx vitest run --silent=false`.** Vitest showed no test console
+  output in a piped (non-TTY) run, so a warning visible in a terminal can be
+  invisible to an agent's shell.
+- **An intentional log is asserted, not tolerated.** Spy on the console method,
+  assert the message, and restore the spy (`vi.restoreAllMocks()` in
+  `afterEach`, or `mockRestore()`).
+- **Frontend: never `vi.waitFor` around React state.** It polls outside `act`,
+  so React warns on every run. Use RTL's `waitFor` or `findBy*`;
+  `tests/setup.ts` fails any test that logs `not wrapped in act(...)`. RTL's
+  `waitFor` does not advance Vitest fake timers — advance them explicitly.
+- **Agent: unit tests never reach AWS.** `tests/setup.ts` fails any test whose
+  code calls a real SDK client's `send`, even when production code swallows the
+  error. Mock the module with `vi.mock` or the client with
+  `aws-sdk-client-mock`; an `index.*` test not about memory uses
+  `emptyMemoryClient()` from `tests/fixtures/memory.ts`.
+- **Infra: acknowledge a test-only CloudFormation-Validate finding** on the
+  stack it concerns with `cdk.Validations.of(stack).acknowledge({ id, reason })`
+  rather than padding a stand-in stack with resources.
+
 ## Windows CDK test serialization
 
 Keep workspace tests serialized through `pnpm run validate` and

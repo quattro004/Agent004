@@ -6,7 +6,7 @@
  * container never reports healthy. The 2026-11-15 limits are CDK-set
  * variables like every other, not silent defaults baked into the image.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const sendMock = vi.fn();
 
@@ -20,6 +20,10 @@ vi.mock('@aws-sdk/client-ssm', () => ({
 }));
 
 const { loadRuntimeConfig, RuntimeConfigError } = await import('../../src/config/runtimeConfig.js');
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 /** Every variable `runtime-config.md` lists, with the approved values. */
 function validEnv(): Record<string, string> {
@@ -102,10 +106,14 @@ describe('loadRuntimeConfig — approved per-turn bounds', () => {
       if (command.input.Name === '/max-height/weather-api-key') throw notFound;
       return { Parameter: { Value: 'news-secret' } };
     });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const config = await loadRuntimeConfig(validEnv());
 
     expect(config.secrets).toEqual({ weatherApiKey: undefined, newsApiKey: 'news-secret' });
+    expect(warn).toHaveBeenCalledWith(
+      'An optional SSM tool parameter does not exist; its tool will be unavailable',
+    );
   });
 
   it('boots without a news key whose parameter has no value', async () => {
@@ -114,10 +122,14 @@ describe('loadRuntimeConfig — approved per-turn bounds', () => {
         ? { Parameter: { Value: '' } }
         : { Parameter: { Value: 'weather-secret' } },
     );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const config = await loadRuntimeConfig(validEnv());
 
     expect(config.secrets).toEqual({ weatherApiKey: 'weather-secret', newsApiKey: undefined });
+    expect(warn).toHaveBeenCalledWith(
+      'An optional SSM tool parameter has no value; its tool will be unavailable',
+    );
   });
 
   it('still fails startup when a key cannot be read for any other reason', async () => {

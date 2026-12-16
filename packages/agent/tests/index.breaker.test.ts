@@ -5,7 +5,7 @@
  * These bypass HTTP and call `handleInvocations` directly, like the other
  * invocation suites, so the refusal order can be exercised deterministically.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { testRuntimeConfig } from './fixtures/runtimeConfig.js';
 import { makeReq, bearerHeaders, TEST_SUB, TEST_RUNTIME_SESSION_ID } from './fixtures/http.js';
 import { makeRes } from './fixtures/sse.js';
@@ -45,7 +45,16 @@ vi.mock('../src/voice/pollyStream.js', async (importOriginal) => {
   return { ...actual, synthesizeToAudioEvents: synthesize };
 });
 
+vi.mock('../src/memory/agentCoreMemoryClient.js', async () => {
+  const { emptyMemoryClient } = await import('./fixtures/memory.js');
+  return { createAgentCoreMemoryClient: emptyMemoryClient };
+});
+
 const { __test } = await import('../src/index.js');
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const REPLY_OUTPUT_TOKENS = 7;
 
@@ -88,10 +97,12 @@ describe('handleInvocations — the halt', () => {
     install(
       fakeControlTable({ halt: { haltedAt: '2026-11-17T00:00:00.000Z', reason: 'budget-100' } }),
     );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const { events } = await turn();
 
     expect(errorCodeOf(events)).toBe('halted');
+    expect(warn).toHaveBeenCalledWith('Refusing: halted at 2026-11-17T00:00:00.000Z (budget-100)');
     expect(streamMock).not.toHaveBeenCalled();
     expect(events().some((e) => e.type === 'session')).toBe(false);
   });
@@ -100,10 +111,12 @@ describe('handleInvocations — the halt', () => {
     install(
       fakeControlTable({ halt: { haltedAt: '2026-11-17T00:00:00.000Z', reason: 'budget-100' } }),
     );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const { events } = await turn({ action: 'memory.list' });
 
     expect(errorCodeOf(events)).toBe('halted');
+    expect(warn).toHaveBeenCalledWith('Refusing: halted at 2026-11-17T00:00:00.000Z (budget-100)');
   });
 
   // The halt is read before anything about the message is judged: a stopped
@@ -112,10 +125,12 @@ describe('handleInvocations — the halt', () => {
     install(
       fakeControlTable({ halt: { haltedAt: '2026-11-17T00:00:00.000Z', reason: 'budget-100' } }),
     );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const { events } = await turn({ message: 'x'.repeat(5000) });
 
     expect(errorCodeOf(events)).toBe('halted');
+    expect(warn).toHaveBeenCalledWith('Refusing: halted at 2026-11-17T00:00:00.000Z (budget-100)');
   });
 
   it('fails closed when the halt cannot be read', async () => {
@@ -240,10 +255,12 @@ describe('handleInvocations — the breaker', () => {
     const table = install(
       fakeControlTable({ halt: { haltedAt: '2026-11-17T00:00:00.000Z', reason: 'budget-100' } }),
     );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     await turn();
 
     expect(table.admitRequest).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith('Refusing: halted at 2026-11-17T00:00:00.000Z (budget-100)');
     expect(table.counters.committedMicroUsd).toBe(0);
   });
 });

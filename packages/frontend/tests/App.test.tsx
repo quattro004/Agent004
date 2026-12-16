@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, act, cleanup, waitFor } from '@testing-library/react';
 
 // Mock all child components
 vi.mock('../src/components/CrtFrame', () => ({
@@ -324,23 +324,23 @@ describe('App — TV Power Lifecycle', () => {
     render(<App />);
 
     fireEvent.click(screen.getByTestId('tv-knob'));
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByTestId('tv-knob')).toHaveAttribute('data-is-on', 'true');
     });
 
     mockAudioSetVolume.mockClear();
     fireEvent.click(screen.getByRole('button', { name: 'Volume up' }));
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockAudioSetVolume).toHaveBeenLastCalledWith(7 / 11);
     });
 
     fireEvent.click(screen.getByTestId('tv-knob'));
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByTestId('tv-knob')).toHaveAttribute('data-is-on', 'false');
     });
 
     fireEvent.click(screen.getByTestId('tv-knob'));
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByTestId('tv-knob')).toHaveAttribute('data-is-on', 'true');
     });
     expect(screen.getByRole('group', { name: 'Volume' })).toHaveAttribute('aria-valuenow', '7');
@@ -358,7 +358,7 @@ describe('App — TV Power Lifecycle', () => {
     const knob = screen.getByTestId('tv-knob');
     fireEvent.click(knob);
     // After powering transition completes, content should appear
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByTestId('avatar-frame')).toBeInTheDocument();
     });
   });
@@ -378,7 +378,7 @@ describe('App — TV Power Lifecycle', () => {
     render(<App />);
     fireEvent.click(screen.getByTestId('tv-knob'));
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByTestId('broadcast-text')).toHaveTextContent('Signal acquired.');
     });
 
@@ -393,7 +393,7 @@ describe('App — TV Power Lifecycle', () => {
       await completion;
     });
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.queryByTestId('broadcast-text')).not.toBeInTheDocument();
     });
   });
@@ -403,7 +403,7 @@ describe('App — TV Power Lifecycle', () => {
     render(<App />);
     const knob = screen.getByTestId('tv-knob');
     fireEvent.click(knob);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(knob).toBeEnabled();
       expect(knob.getAttribute('data-is-on')).toBe('true');
     });
@@ -421,7 +421,7 @@ describe('App — TV Power Lifecycle', () => {
     render(<App />);
     const knob = screen.getByTestId('tv-knob');
     fireEvent.click(knob);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByTestId('text-input')).toBeInTheDocument();
     });
   });
@@ -431,7 +431,7 @@ describe('App — TV Power Lifecycle', () => {
     render(<App />);
     const knob = screen.getByTestId('tv-knob');
     fireEvent.click(knob);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByTestId('text-input')).toBeInTheDocument();
     });
     const input = screen.getByTestId('text-input');
@@ -452,7 +452,7 @@ describe('App — TV Power Lifecycle', () => {
     const { App } = await import('../src/App');
     render(<App />);
     fireEvent.click(screen.getByTestId('tv-knob'));
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByTestId('tv-knob')).toHaveAttribute('data-is-on', 'true');
     });
 
@@ -476,7 +476,7 @@ describe('App — TV Power Lifecycle', () => {
     // Turn on the TV
     const knob = screen.getByTestId('tv-knob');
     fireEvent.click(knob);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(knob.getAttribute('data-is-on')).toBe('true');
     });
 
@@ -484,7 +484,7 @@ describe('App — TV Power Lifecycle', () => {
     connStore._setState({ sessionState: 'ENDED' });
     rerender(<App />);
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByTestId('tv-knob').getAttribute('data-is-on')).toBe('false');
     });
   });
@@ -516,7 +516,7 @@ describe('App — TV Power Lifecycle', () => {
     // Turn on TV
     const knob = screen.getByTestId('tv-knob');
     fireEvent.click(knob);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(knob.getAttribute('data-is-on')).toBe('true');
     });
 
@@ -540,7 +540,7 @@ describe('App — TV Power Lifecycle', () => {
     expect(mockAudioInit).not.toHaveBeenCalled();
     const knob = screen.getByTestId('tv-knob');
     fireEvent.click(knob);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockAudioInit).toHaveBeenCalled();
     });
   });
@@ -557,14 +557,14 @@ describe('App — TV Power Lifecycle', () => {
     // Turn on TV
     const knob = screen.getByTestId('tv-knob');
     fireEvent.click(knob);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByTestId('text-input')).not.toBeDisabled();
     });
 
     // Session state goes to ENDED — TV powers off, input becomes disabled
     connStore._setState({ sessionState: 'ENDED' });
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByTestId('text-input')).toBeDisabled();
     });
   });
@@ -600,7 +600,7 @@ describe('App — Greeting Flow', () => {
   async function powerOnTv() {
     const knob = screen.getByTestId('tv-knob');
     fireEvent.click(knob);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(knob.getAttribute('data-is-on')).toBe('true');
     });
     // Flush microtasks for playGreeting promise
@@ -663,7 +663,7 @@ describe('App — Greeting Flow', () => {
     expect(screen.queryByTestId('session-state-overlay')).not.toBeInTheDocument();
 
     // Wait for greeting display duration to elapse
-    await vi.waitFor(
+    await waitFor(
       () => {
         expect(screen.getByTestId('session-state-overlay')).toBeInTheDocument();
       },
@@ -689,7 +689,7 @@ describe('App — Greeting Flow', () => {
     expect(mockRunAction.mock.calls[0]?.[0]).toEqual({ action: 'runtime.ready' });
     expect(screen.queryByTestId('session-state-overlay')).not.toBeInTheDocument();
 
-    await vi.waitFor(
+    await waitFor(
       () => {
         expect(connStore.getState().sessionState).toBe('SIGNAL_LOST');
         expect(screen.getByTestId('session-state-overlay')).toBeInTheDocument();
@@ -715,7 +715,7 @@ describe('App — Greeting Flow', () => {
     expect(mockRunAction).toHaveBeenCalledTimes(1);
     expect(mockRunAction.mock.calls[0]?.[0]).toEqual({ action: 'runtime.ready' });
 
-    await vi.waitFor(
+    await waitFor(
       () => {
         expect(connStore.getState().sessionState).toBe('GREETING');
         expect(screen.queryByTestId('session-state-overlay')).not.toBeInTheDocument();
@@ -769,7 +769,7 @@ describe('App — Greeting Flow', () => {
     expect(screen.getByTestId('broadcast-text')).toHaveTextContent('Hello!');
 
     // Wait for greeting to elapse — conversation tokens appear
-    await vi.waitFor(
+    await waitFor(
       () => {
         expect(screen.getByTestId('broadcast-text')).toHaveTextContent('Agent response');
       },
@@ -807,7 +807,7 @@ describe('App — Greeting Flow', () => {
     // Session enters terminal state — TV should auto-off
     connStore._setState({ sessionState: 'ENDED' });
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(mockStopGreeting).toHaveBeenCalled();
     });
   });
@@ -839,7 +839,7 @@ describe('App — sending before the stream has a session', () => {
     render(<App />);
     const knob = screen.getByTestId('tv-knob');
     fireEvent.click(knob);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(knob.getAttribute('data-is-on')).toBe('true');
     });
 
@@ -902,7 +902,7 @@ describe('App — the audio players', () => {
 
     const knob = screen.getByTestId('tv-knob');
     fireEvent.click(knob);
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(knob.getAttribute('data-is-on')).toBe('true');
     });
     fireEvent.click(screen.getByRole('button', { name: 'Volume up' }));
@@ -962,7 +962,7 @@ describe('App — the gate in front of the broadcast', () => {
     const { App } = await import('../src/App');
     render(<App />);
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByTestId('sign-in')).toBeInTheDocument();
     });
     expect(screen.queryByTestId('tv-knob')).not.toBeInTheDocument();
@@ -973,7 +973,7 @@ describe('App — the gate in front of the broadcast', () => {
     const { App } = await import('../src/App');
     render(<App />);
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByTestId('sign-in')).toBeInTheDocument();
     });
     fireEvent.click(screen.getByRole('button', { name: /sign in with google/i }));
@@ -985,7 +985,7 @@ describe('App — the gate in front of the broadcast', () => {
     const { App } = await import('../src/App');
     render(<App />);
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByTestId('tv-knob')).toBeInTheDocument();
     });
     expect(screen.queryByTestId('sign-in')).not.toBeInTheDocument();
@@ -996,7 +996,7 @@ describe('App — the gate in front of the broadcast', () => {
     const { App } = await import('../src/App');
     render(<App />);
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByTestId('tv-knob')).toBeInTheDocument();
     });
     expect(mockHandleCallback).toHaveBeenCalledTimes(1);
@@ -1011,7 +1011,7 @@ describe('App — the gate in front of the broadcast', () => {
     const { App } = await import('../src/App');
     render(<App />);
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByTestId('sign-in-denied')).toBeInTheDocument();
     });
     expect(screen.queryByTestId('tv-knob')).not.toBeInTheDocument();
@@ -1023,7 +1023,7 @@ describe('App — the gate in front of the broadcast', () => {
     const { App } = await import('../src/App');
     render(<App />);
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByTestId('sign-in-error')).toBeInTheDocument();
     });
   });
@@ -1034,7 +1034,7 @@ describe('App — the gate in front of the broadcast', () => {
     const { App } = await import('../src/App');
     render(<App />);
 
-    await vi.waitFor(() => {
+    await waitFor(() => {
       expect(screen.getByTestId('privacy-page')).toBeInTheDocument();
     });
     expect(mockGetAccessToken).not.toHaveBeenCalled();

@@ -223,6 +223,7 @@ describe('useAudio', () => {
   });
 
   it('never falls back to browser speech synthesis when decoding fails', async () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     decodeAudioData.mockRejectedValue(new Error('not mp3'));
     const audio = createUseAudio(audioChain);
 
@@ -232,10 +233,15 @@ describe('useAudio', () => {
     expect(speak).not.toHaveBeenCalled();
     expect(audioChain.play).not.toHaveBeenCalled();
     expect(useVoiceStore.getState().isSpeaking).toBe(false);
+    expect(consoleWarn).toHaveBeenCalledWith(
+      '[useAudio] Dropping an undecodable audio segment',
+      expect.objectContaining({ message: 'not mp3' }),
+    );
     audio.dispose();
   });
 
   it('keeps playing the rest of the turn after one clip fails to decode', async () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     decodeAudioData.mockRejectedValueOnce(new Error('not mp3')).mockResolvedValue(decoded);
     const audio = createUseAudio(audioChain);
 
@@ -244,6 +250,7 @@ describe('useAudio', () => {
     await vi.advanceTimersByTimeAsync(CLIP_MS + 10);
 
     expect(audioChain.play).toHaveBeenCalledTimes(1);
+    expect(consoleWarn).toHaveBeenCalledTimes(1);
     audio.dispose();
   });
 

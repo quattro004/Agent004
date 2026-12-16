@@ -6,7 +6,7 @@
  * P2 / FR-010) can be exercised deterministically. Caps are keyed to the
  * verified `sub` and held in the control table, never taken from the browser.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { testRuntimeConfig } from './fixtures/runtimeConfig.js';
 import { fakeControlTable, type FakeControlTable } from './fixtures/controlTable.js';
 import { makeReq, bearerHeaders, TEST_SUB, TEST_RUNTIME_SESSION_ID } from './fixtures/http.js';
@@ -48,7 +48,16 @@ vi.mock('../src/voice/pollyStream.js', async (importOriginal) => {
   };
 });
 
+vi.mock('../src/memory/agentCoreMemoryClient.js', async () => {
+  const { emptyMemoryClient } = await import('./fixtures/memory.js');
+  return { createAgentCoreMemoryClient: emptyMemoryClient };
+});
+
 const { __test } = await import('../src/index.js');
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 /** The reply usage every test shares: 7 generated tokens. */
 const REPLY_OUTPUT_TOKENS = 7;
@@ -167,8 +176,13 @@ describe('handleInvocations — per-session cap enforcement', () => {
         stopReason: 'limitOutputTokens',
       }),
     );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const { events } = await turn('tell me everything');
+
+    expect(warn).toHaveBeenCalledWith(
+      'Turn stopped early: the per-turn generated token ceiling was reached',
+    );
 
     expect(events().at(-1)).toMatchObject({ type: 'error', code: 'session_cap_exceeded' });
     // Billed work is counted whether or not the turn produced a usable reply.

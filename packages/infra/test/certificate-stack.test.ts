@@ -10,7 +10,9 @@ describe('MaxHeight-Certificate', () => {
   let template: Template;
 
   beforeAll(() => {
-    const app = new cdk.App({ context: DEPLOY_CONTEXT });
+    const app = new cdk.App({
+      context: { ...DEPLOY_CONTEXT, 'aws:cdk:disable-asset-staging': true },
+    });
     buildMaxHeightApp(app);
     const found = app.node.tryFindChild('MaxHeight-Certificate');
     if (!found || !cdk.Stack.isStack(found)) {

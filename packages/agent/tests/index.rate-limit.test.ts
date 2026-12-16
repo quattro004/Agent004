@@ -7,7 +7,7 @@
  * from spending the month's budget in an afternoon — the counted session
  * resets the moment it ends, the windows do not.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { testRuntimeConfig } from './fixtures/runtimeConfig.js';
 import { makeReq, bearerHeaders, TEST_SUB, TEST_RUNTIME_SESSION_ID } from './fixtures/http.js';
 import { makeRes } from './fixtures/sse.js';
@@ -47,7 +47,16 @@ vi.mock('../src/voice/pollyStream.js', async (importOriginal) => {
   return { ...actual, synthesizeToAudioEvents: synthesize };
 });
 
+vi.mock('../src/memory/agentCoreMemoryClient.js', async () => {
+  const { emptyMemoryClient } = await import('./fixtures/memory.js');
+  return { createAgentCoreMemoryClient: emptyMemoryClient };
+});
+
 const { __test } = await import('../src/index.js');
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 function install(overrides: Parameters<typeof fakeControlTable>[0] = {}): FakeControlTable {
   const table = fakeControlTable(overrides);
@@ -147,11 +156,16 @@ describe('handleInvocations — rate limiting', () => {
   it('fails closed when the windows cannot be read', async () => {
     const table = install();
     table.consumeRate.mockRejectedValue(new Error('ProvisionedThroughputExceededException'));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const { events } = await turn();
 
     expect(errorCodeOf(events)).toBe('internal');
     expect(streamMock).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledWith(
+      'Could not read the rate-limit windows:',
+      expect.objectContaining({ message: 'ProvisionedThroughputExceededException' }),
+    );
   });
 });
 
