@@ -5,6 +5,12 @@ description: 'Work with the project wiki — the current-state knowledge base at
 
 # Working With the Wiki
 
+> **What the wiki is for:** A page earns its place if it holds **what someone
+> would otherwise have to re-learn** — how Max Height works now, why it is that
+> way, or what will bite you, and that is not already readable in one repo file.
+> The wiki is where project knowledge learned by doing lives; it is not a
+> summary of what is already written down.
+
 The wiki is this project's **compounding knowledge base** and the current-state
 source of truth for completed work. It is a separate git repository cloned to a
 gitignored `./wiki` directory.
@@ -16,18 +22,35 @@ copy is the one human contributors editing in the browser will see.
 
 ## Before anything else
 
-```sh
-git -C wiki pull
-```
+1. Check whether `./wiki` exists. If not, clone it first:
 
-Then read `wiki/Index.md`. It lists every page. Check `wiki/Gotchas.md` before
-rediscovering a known trap.
+   ```sh
+   git clone https://github.com/quattro004/Agent004.wiki.git wiki
+   ```
 
-If `./wiki` does not exist, clone it:
-`git clone https://github.com/quattro004/Agent004.wiki.git wiki`. An **empty**
-wiki cannot be cloned at all — the first page must be created in the browser.
+   An **empty** wiki cannot be cloned at all — the first page must be created in
+   the browser.
 
-## The four workflows
+2. Fetch remote changes and inspect local state before pulling:
+
+   ```sh
+   git -C wiki fetch origin
+   git -C wiki status -sb
+   ```
+
+   If the working tree is clean and `status -sb` shows `[behind N]`, fast-forward:
+
+   ```sh
+   git -C wiki pull --ff-only
+   ```
+
+   If there are uncommitted changes or unpushed commits, inspect them before
+   pulling so you do not clobber or merge over local work.
+
+3. Read `wiki/Index.md` (it lists every page) and check `wiki/Gotchas.md` before
+   rediscovering a known trap.
+
+## The workflows
 
 ### 1. Ingest — a new source arrived
 
@@ -35,22 +58,27 @@ Use when you have read something the wiki does not yet know: a spec, a design
 doc, a GitHub issue, a merged PR, or external material such as AWS or SDK
 documentation.
 
-External sources count. Research that only ever reaches a PR description has
-evaporated. If it will be consulted again, it earns a `Source-*` page.
+External sources count — research that only ever reaches a PR description has
+evaporated. Give an **external** source a `Source-*` page only when a Decision
+still references it. Never create a `Source-*` summary of an in-repo file; link
+the repo file directly from the owning page instead.
 
 Run every step, in order. Steps 4 and 5 are the ones that get skipped:
 
 1. Read the source properly — not just its title.
-2. Write or refresh its `Source-*` page.
-3. Update **every** affected `Concept-`, `Component-`, `Contract-`, `Decision-`
-   and `Feature-` page. Grep the wiki for the topic; do not guess at the set.
-4. **Add any new page to `Index.md`.** The linter fails on unindexed pages and
-   on orphans, so the page also needs at least one inbound `[[wikilink]]` from a
-   page body — `related:` in the metadata block does **not** count.
-5. **Append a row to `Log.md`.** Newest last. Record *why*, not just *what*.
-   Never leave a blank line between table rows — GitHub ends the table there
-   and everything below renders as literal pipe-prefixed prose. The `table`
-   lint rule catches this, and a row with no closing `|`.
+2. If it is an external source still referenced by a Decision, write or refresh
+   its `Source-*` page (must cite at least one external URL).
+3. Update the **one** page that owns the fact (`Component-`, `Decision-`,
+   `Contract-`, `Concept-`, or `Feature-`), and link from elsewhere rather than
+   restating the fact across pages.
+4. **Update `Index.md`** if you added or removed a page. The linter fails on
+   unindexed pages and on orphans, so any new page also needs at least one
+   inbound `[[wikilink]]` from a page body — `related:` in the metadata block
+   does **not** count.
+5. **Append a one-sentence row to `Log.md`** stating *why* (not a list of edited
+   pages; max 300 characters). Newest last. Never leave a blank line between
+   table rows — GitHub ends the table there and everything below renders as
+   literal pipe-prefixed prose.
 6. Run `pnpm run wiki:lint` and fix every finding.
 7. Ask for approval, then push with `git -C wiki ...` (see below).
 
@@ -64,17 +92,27 @@ Run every step, in order. Steps 4 and 5 are the ones that get skipped:
    checked, or label the claim unverified. If the page is wrong, correct it and
    append to `Log` (see `AGENTS.md` § Trust, but verify).
 4. If the answer is durable and the wiki did not already hold it, **file it back
-   as a new page or a page edit.** This is what makes exploration compound
-   instead of evaporating into chat history.
+   on the owning page.** This is what makes exploration compound instead of
+   evaporating into chat history.
 
-### 3. Record a trap
+### 3. Record or prune a trap
 
 The standing rule: when you hit a non-obvious trap, write it on the page that
-owns it **and** add a pointer line to `Gotchas.md`, in the same change. Both
+owns it **and** add a one-line pointer to `Gotchas.md`, in the same change. Both
 halves, always — `Gotchas` is an index, so the full story belongs in context on
-the owning page.
+the owning page. When a trap is fixed in code, prune its `Gotchas.md` row so
+only live traps remain.
 
-### 4. Memory or wiki?
+### 4. Remove stale pages
+
+**Removal is a normal operation.** When a page's subject is gone, superseded, or
+no longer live (for example, rejected external research or an event write-up
+whose conclusions have settled), fold any lasting conclusion into the owning
+`Decision-` or `Component-` page, remove the page from `Index.md` and inbound
+links, delete the file, and record why in one `Log.md` row. Do not keep dead
+pages around marked "historical."
+
+### 5. Memory or wiki?
 
 Durability decides where a fact goes; a memory is a cache. Storing a memory does
 not by itself mean publishing anything. A **user** memory follows one builder; a
