@@ -115,6 +115,14 @@ Package-level commands:
 - Infra: `cd packages/infra && pnpm run build` / `pnpm run test` / `npx cdk diff -c budgetAlertEmail=<owner email> -c cognitoDomainPrefix=<prefix> -c googleClientId=<client id>` (every `cdk synth`, `diff` and `deploy` needs all three; never commit the owner address). Add `-c publishSite=true` only when deploying `MaxHeight-Frontend` with a finished `MAX_HEIGHT_DEPLOY=1` frontend build; without it no stack reads `dist`
 - Repo tools: `cd packages/repo-tools && pnpm run test`
 
+## Releases and manual deploys
+
+- Releases of `MaxHeight-Agent` and `MaxHeight-Frontend` go through `.github/workflows/release.yml` (spec `specs/004-continuous-delivery`). It stays disabled (`gh workflow disable release.yml`) until the owner finishes the supervised pilot.
+- A manual deploy of Agent or Frontend must pass `--role-arn arn:aws:iam::<acct>:role/cdk-hnb659fds-cfn-exec-role-<acct>-us-west-2`. CloudFormation otherwise reuses the narrow service role stored on the stack, which cannot make every change.
+- Never pass or trust a `cdk-*` bootstrap role from a delivery role. The delivery roles must not be able to reach the bootstrap admin chain.
+- The two released stacks publish assets under the bucket key prefix `md-release/` and image tag prefix `md-release-` (`CliCredentialsStackSynthesizer` in `max-height-app.ts`); `prepare` may write the shared bootstrap bucket only under that prefix, and only `release` may write `pointers/known-good.json`. Do not widen either (`delivery-stack.test.ts`).
+- Infrastructure stacks (`MaxHeight-Cognito`, `MaxHeight-Delivery`, budget and hard stop) stay a manual deploy; the workflow never touches them.
+
 ## Required engineering workflow
 
 **Open every piece of work by naming the methodology.** Before writing code,

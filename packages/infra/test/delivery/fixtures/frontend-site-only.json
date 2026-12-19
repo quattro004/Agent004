@@ -1,0 +1,45 @@
+{
+  "_provisional": "Hand-written from the documented DescribeChangeSet shape. T048 replaces it with a captured, sanitized change set.",
+  "StackName": "MaxHeight-Frontend",
+  "ChangeSetName": "md-release-20261218T101500Z-abc1234",
+  "Status": "CREATE_COMPLETE",
+  "ExecutionStatus": "AVAILABLE",
+  "Changes": [
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Modify",
+        "LogicalResourceId": "SiteContent",
+        "ResourceType": "Custom::CDKBucketDeployment",
+        "Replacement": "False",
+        "Scope": ["Properties"],
+        "Details": [
+          {
+            "Target": {
+              "Attribute": "Properties",
+              "Name": "SourceObjectKeys",
+              "RequiresRecreation": "Never",
+              "BeforeValue": "[\"old.zip\"]",
+              "AfterValue": "[\"new.zip\"]",
+              "AttributeChangeType": "Modify"
+            },
+            "Evaluation": "Static",
+            "ChangeSource": "DirectModification"
+          },
+          {
+            "Target": {
+              "Attribute": "Properties",
+              "Name": "SourceMarkers",
+              "RequiresRecreation": "Never",
+              "BeforeValue": "[{}]",
+              "AfterValue": "[{\"k\":\"v\"}]",
+              "AttributeChangeType": "Modify"
+            },
+            "Evaluation": "Static",
+            "ChangeSource": "DirectModification"
+          }
+        ]
+      }
+    }
+  ]
+}

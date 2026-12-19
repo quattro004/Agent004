@@ -1,0 +1,792 @@
+# Continuous delivery to production (specs/004-continuous-delivery).
+#
+# DISABLED BY DEFAULT (FR-016). Right after this file merges, run:
+#     gh workflow disable release.yml
+# and enable it only for the supervised pilot (quickstart section 1, step 4).
+# Pause and resume later the same way. Nothing here is a spend-bearing call.
+#
+# Scope of this version (tasks.md C8 to C11): forward releases only. Rollback, the
+# human-check dispatch and the hard-stop confirmation are not built. There is no drift check.
+name: Release
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Prepare a candidate from the current main head
+        type: choice
+        options: [prepare-latest]
+        default: prepare-latest
+
+permissions:
+  contents: read
+
+# Every run that prepares or releases shares one group. A run waiting for approval probably
+# holds it, so a newer merge waits behind it; correctness does not depend on that, because
+# the release job refuses a candidate that is no longer the main head.
+concurrency:
+  group: max-height-production
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-west-2
+  AWS_DEFAULT_REGION: us-west-2
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # A run started by hand has no CI result of its own, so this job refuses it unless the
+  # CI workflow (its test, lint and audit jobs) concluded in success for this exact commit
+  # on main. A refusal is a summary line and a skipped release, not a red build. It has no
+  # environment, no AWS access and reads only the Actions API.
+  gate:
+    name: Check CI for the commit
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      proceed: ${{ steps.gate.outputs.proceed }}
+    steps:
+      - name: Require a successful CI run on main for this commit
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: |
+          refuse() {
+            echo "proceed=false" >>"$GITHUB_OUTPUT"
+            echo "### Release skipped" >>"$GITHUB_STEP_SUMMARY"
+            echo "$1" >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          }
+          if [ "$EVENT_NAME" = workflow_dispatch ] && [ "$REF" != refs/heads/main ]; then
+            refuse "A release can be prepared only from the main branch."
+          fi
+          if ! runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$COMMIT&branch=main&event=push&status=success&per_page=20")"; then
+            refuse "The CI result for this commit could not be read, so nothing was prepared."
+          fi
+          if ! jq -e --arg c "$COMMIT" \
+            '[.workflow_runs[]? | select(.head_sha == $c and .conclusion == "success" and .head_branch == "main")] | length > 0' \
+            <<<"$runs" >/dev/null; then
+            refuse "CI has not succeeded for this commit on main, so nothing was prepared."
+          fi
+          echo "proceed=true" >>"$GITHUB_OUTPUT"
+
+  prepare:
+    name: Prepare candidate
+    needs: gate
+    # A fork or Dependabot pull request never reaches here: only a push to main fires CI's
+    # workflow_run with this event name, from this repository. The gate job decides the rest.
+    if: needs.gate.outputs.proceed == 'true'
+    runs-on: ubuntu-24.04-arm
+    environment: production-prepare
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      release_id: ${{ steps.record.outputs.release_id }}
+      releasable: ${{ steps.record.outputs.releasable }}
+    steps:
+      - name: Checkout the candidate commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          # The previous known-good commit is diffed against this one.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Fails now, with a clear message, if the AWS CLI is too old for the release store's
+      # conditional writes, rather than part-way through a release.
+      - name: Check the AWS CLI version
+        run: |
+          source .github/scripts/release-lib.sh
+          require_aws_cli
+
+      - name: Assume the prepare role
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.PREPARE_ROLE_ARN }}
+          role-session-name: max-height-prepare
+          aws-region: us-west-2
+          mask-aws-account-id: true
+
+      - name: Identify the candidate
+        env:
+          COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+          RELEASE_STORE: ${{ secrets.RELEASE_STORE }}
+        run: |
+          source .github/scripts/release-lib.sh
+          account_id="$(aws sts get-caller-identity --query Account --output text)"
+          require_value "the account id" "$account_id"
+          mask_value "$account_id"
+          {
+            echo "ACCOUNT_ID=$account_id"
+            echo "COMMIT=$COMMIT"
+            echo "RELEASE_STORE=$RELEASE_STORE"
+            echo "RELEASE_ID=$(date -u +%Y%m%dT%H%M%SZ)-${COMMIT:0:7}"
+            echo "PREPARED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } >>"$GITHUB_ENV"
+
+      # The five public VITE_* values come from the deployed stacks. Stack outputs are not
+      # secrets, so GitHub does not mask them: each value is read into a variable first (so a
+      # failed or empty read stops the job), checked, and registered before it is exported.
+      - name: Read the build configuration
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+        run: |
+          source .github/scripts/release-lib.sh
+          out() {
+            aws cloudformation describe-stacks --stack-name "$1" \
+              --query "Stacks[0].Outputs[?OutputKey=='$2'].OutputValue | [0]" --output text
+          }
+          export_masked() {
+            mask_value "$2"
+            echo "$1=$2" >>"$GITHUB_ENV"
+          }
+          require_value "the site address" "$SITE_URL"
+          runtime_arn="$(out MaxHeight-Agent RuntimeArn)"
+          require_value "the runtime ARN" "$runtime_arn"
+          cognito_host="$(out MaxHeight-Cognito CognitoHost)"
+          require_value "the Cognito host" "$cognito_host"
+          client_id="$(out MaxHeight-Cognito UserPoolClientId)"
+          require_value "the Cognito client id" "$client_id"
+          export_masked VITE_RUNTIME_ARN "$runtime_arn"
+          export_masked VITE_COGNITO_DOMAIN "https://$cognito_host"
+          export_masked VITE_COGNITO_CLIENT_ID "$client_id"
+          export_masked VITE_REDIRECT_URI "${SITE_URL%/}/auth/callback"
+          export_masked VITE_SIGN_OUT_URI "${SITE_URL%/}/"
+
+      - name: Build the site
+        env:
+          MAX_HEIGHT_DEPLOY: '1'
+        run: pnpm --filter @max-height/frontend run build >"$RUNNER_TEMP/site-build.log" 2>&1
+
+      # CDK output goes to files, never to the public log (research R13). Each stack is
+      # staged on its own because --role-arn names one service role per call.
+      - name: Stage the change sets
+        working-directory: packages/infra
+        env:
+          AGENT_DEPLOY_ROLE_ARN: ${{ secrets.AGENT_DEPLOY_ROLE_ARN }}
+          FRONTEND_DEPLOY_ROLE_ARN: ${{ secrets.FRONTEND_DEPLOY_ROLE_ARN }}
+          BUDGET_ALERT_EMAIL: ${{ secrets.BUDGET_ALERT_EMAIL }}
+          COGNITO_DOMAIN_PREFIX: ${{ secrets.COGNITO_DOMAIN_PREFIX }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          RELEASE_STORE: ${{ secrets.RELEASE_STORE }}
+        run: |
+          stage() {
+            if ! pnpm exec cdk deploy "$1" --exclusively --method prepare-change-set \
+              --change-set-name "md-release-$RELEASE_ID" --role-arn "$2" \
+              --require-approval never --output "$RUNNER_TEMP/cdk.out" \
+              -c publishSite=true -c "budgetAlertEmail=$BUDGET_ALERT_EMAIL" \
+              -c "cognitoDomainPrefix=$COGNITO_DOMAIN_PREFIX" -c "googleClientId=$GOOGLE_CLIENT_ID" \
+              >"$RUNNER_TEMP/cdk-$1.log" 2>&1; then
+              # Kept in the private release store for the owner; never echoed.
+              aws s3 cp "$RUNNER_TEMP/cdk-$1.log" "s3://$RELEASE_STORE/releases/$RELEASE_ID/logs/cdk-$1.log" >/dev/null
+              echo "cdk deploy failed for $1; its log is in the release store." >&2
+              exit 1
+            fi
+          }
+          stage MaxHeight-Agent "$AGENT_DEPLOY_ROLE_ARN"
+          stage MaxHeight-Frontend "$FRONTEND_DEPLOY_ROLE_ARN"
+
+      - name: Classify and record the candidate
+        id: record
+        run: |
+          source .github/scripts/release-lib.sh
+          work="$RUNNER_TEMP/prepare"
+          mkdir -p "$work"
+          assets="$RUNNER_TEMP/cdk.out"
+          # The CDK bootstrap resources (qualifier hnb659fds) for this account and Region.
+          repository="cdk-hnb659fds-container-assets-$ACCOUNT_ID-us-west-2"
+          bucket="cdk-hnb659fds-assets-$ACCOUNT_ID-us-west-2"
+
+          # Where production is now: the known-good pointer, then the live baseline.
+          known_id=""
+          before="unknown"
+          changed='"unknown"'
+          if store_get_optional pointers/known-good.json "$work/known-good.json"; then
+            known_id="$(jq -r .current "$work/known-good.json")"
+            store_get_optional "releases/$known_id/record.json" "$work/known-record.json" || {
+              echo "The known-good record is missing." >&2
+              exit 1
+            }
+            before="$(jq -r .commit "$work/known-record.json")"
+            require_value "the known-good commit" "$before"
+            changed="$(changed_paths "$before" "$COMMIT")"
+          fi
+          read_baseline "$known_id" >"$work/baseline.json"
+
+          # The artifacts this release deploys. The jq paths follow CDK's asset manifests and
+          # are confirmed against real output in the pilot (tasks.md T048 to T050). The stacks
+          # use a dedicated bucket key prefix and image tag prefix (S1, delivery-stack.ts), so
+          # the image tag is the prefix plus the asset hash, and the site key already carries
+          # its prefix.
+          hash="$(jq -r '.dockerImages | keys[0]' "$assets/MaxHeight-Agent.assets.json")"
+          require_value "the agent image asset hash" "$hash"
+          digest="$(aws ecr describe-images --repository-name "$repository" \
+            --image-ids "imageTag=md-release-$hash" --query 'imageDetails[0].imageDigest' --output text)"
+          require_value "the agent image digest" "$digest"
+          site_key="$(jq -r '.Resources | to_entries[]
+            | select(.value.Type == "Custom::CDKBucketDeployment")
+            | .value.Properties.SourceObjectKeys[0]' "$assets/MaxHeight-Frontend.template.json")"
+          require_value "the site bundle key" "$site_key"
+          site_sha="$(aws s3 cp "s3://$bucket/$site_key" - | sha256sum | cut -d' ' -f1)"
+          require_value "the site bundle hash" "$site_sha"
+          entry="$(grep -oE '/assets/[^"]+\.(js|css)' packages/frontend/dist/index.html \
+            | sed 's#^/assets/##' | sort -u | jq -R -s -c 'split("\n") | map(select(length > 0))')"
+          template_sha() { jq -S -c . "$assets/$1.template.json" | sha256sum | cut -d' ' -f1; }
+          agent_sha="$(template_sha MaxHeight-Agent)"
+          require_value "the agent template hash" "$agent_sha"
+          frontend_sha="$(template_sha MaxHeight-Frontend)"
+          require_value "the frontend template hash" "$frontend_sha"
+          jq -n --arg hash "$hash" --arg digest "$digest" --arg key "$site_key" --arg sha "$site_sha" \
+            --argjson entry "$entry" --arg assembly "releases/$RELEASE_ID/assembly/" \
+            --arg agent "$agent_sha" --arg frontend "$frontend_sha" '{
+              agentImage: {digest: $digest, assetHash: $hash},
+              siteBundle: {objectKey: $key, sha256: $sha},
+              entryAssets: $entry,
+              assembly: $assembly,
+              templateSha256: {"MaxHeight-Agent": $agent, "MaxHeight-Frontend": $frontend}
+            }' >"$work/artifacts.json"
+
+          # The change sets. A stack whose change set cannot be read is left out, and the
+          # classifier refuses that as infrastructure.
+          echo '{}' >"$work/changesets.json"
+          for stack in "${STACKS[@]}"; do
+            if aws cloudformation describe-change-set --stack-name "$stack" \
+              --change-set-name "md-release-$RELEASE_ID" --include-property-values \
+              --output json >"$work/$stack.changeset.json" 2>/dev/null; then
+              jq -c --arg k "$stack" --slurpfile c "$work/$stack.changeset.json" '. + {($k): $c[0]}' \
+                "$work/changesets.json" >"$work/changesets.next" && mv "$work/changesets.next" "$work/changesets.json"
+            fi
+          done
+
+          jq -n --arg id "$RELEASE_ID" --arg commit "$COMMIT" --arg before "$before" \
+            --arg runUrl "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --arg at "$PREPARED_AT" --argjson changed "$changed" \
+            --slurpfile artifacts "$work/artifacts.json" --slurpfile baseline "$work/baseline.json" \
+            --slurpfile changeSets "$work/changesets.json" '{
+              releaseId: $id, kind: "release", commit: $commit, deployedCommitBefore: $before,
+              artifacts: $artifacts[0], baseline: $baseline[0], runUrl: $runUrl, preparedAt: $at,
+              changeSets: $changeSets[0], changedPaths: $changed
+            }' >"$work/prepare-input.json"
+          release_cli prepare --input "$work/prepare-input.json" --output "$work/prepare-output.json"
+          jq .record "$work/prepare-output.json" >"$work/record.json"
+
+          # A newer candidate supersedes an older one that is still waiting.
+          if jq -e '.latestCandidate != null' "$work/prepare-output.json" >/dev/null \
+            && store_get_optional pointers/latest-candidate.json "$work/old-pointer.json"; then
+            pointer_etag="$STORE_ETAG"
+            old="$(jq -r .releaseId "$work/old-pointer.json")"
+            if store_get_optional "releases/$old/record.json" "$work/old-record.json" \
+              && [ "$(jq -r .state "$work/old-record.json")" = prepared ]; then
+              jq -n --slurpfile r "$work/old-record.json" '{record: $r[0], to: "superseded"}' >"$work/supersede.json"
+              release_cli record --input "$work/supersede.json" --output "$work/superseded.json"
+              jq .record "$work/superseded.json" >"$work/old-record.next.json"
+              store_put "releases/$old/record.json" "$work/old-record.next.json" "$STORE_ETAG"
+            fi
+          else
+            pointer_etag=""
+          fi
+
+          store_put "releases/$RELEASE_ID/record.json" "$work/record.json"
+          if jq -e '.latestCandidate != null' "$work/prepare-output.json" >/dev/null; then
+            jq .latestCandidate "$work/prepare-output.json" >"$work/pointer.json"
+            if [ -z "${pointer_etag:-}" ] && ! store_get_optional pointers/latest-candidate.json "$work/probe.json"; then
+              store_put pointers/latest-candidate.json "$work/pointer.json"
+            else
+              store_put pointers/latest-candidate.json "$work/pointer.json" "${pointer_etag:-$STORE_ETAG}"
+            fi
+          fi
+
+          # Only the two released stacks' templates and asset manifests are archived: the
+          # Budget and Ops templates carry the owner's email address.
+          for stack in "${STACKS[@]}"; do
+            aws s3 cp "$assets/$stack.template.json" "s3://$RELEASE_STORE/releases/$RELEASE_ID/assembly/" >/dev/null
+            aws s3 cp "$assets/$stack.assets.json" "s3://$RELEASE_STORE/releases/$RELEASE_ID/assembly/" >/dev/null
+          done
+
+          put_summary "$work/record.json"
+          {
+            echo "release_id=$RELEASE_ID"
+            echo "releasable=$(jq -r '.record.state == "prepared"' "$work/prepare-output.json")"
+          } >>"$GITHUB_OUTPUT"
+
+  release:
+    name: Approve and release
+    needs: prepare
+    if: needs.prepare.outputs.releasable == 'true'
+    runs-on: ubuntu-latest
+    # The owner is the only required reviewer. The job also checks who approved (FR-014).
+    environment: production
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+      deployments: write
+    env:
+      RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+      RELEASE_STORE: ${{ secrets.RELEASE_STORE }}
+      SITE_URL: ${{ secrets.SITE_URL }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout the candidate commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check the AWS CLI version
+        run: |
+          source .github/scripts/release-lib.sh
+          require_aws_cli
+
+      # Step 1: who approved, read before any credentials exist.
+      - name: Read the approvals
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" >"$RUNNER_TEMP/approvals.json"
+          gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha >"$RUNNER_TEMP/main-head.txt"
+          if [ ! -s "$RUNNER_TEMP/approvals.json" ] || [ ! -s "$RUNNER_TEMP/main-head.txt" ]; then
+            echo "The approvals or the main head could not be read." >&2
+            exit 1
+          fi
+
+      # Step 2: the dependency audit again, so an advisory published since CI is caught (FR-006).
+      - name: Audit dependencies
+        id: audit
+        run: |
+          if pnpm audit --audit-level=moderate >/dev/null 2>&1; then
+            echo "passed=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "passed=false" >>"$GITHUB_OUTPUT"
+          fi
+
+      - name: Assume the release role
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.RELEASE_ROLE_ARN }}
+          role-session-name: max-height-release
+          aws-region: us-west-2
+          mask-aws-account-id: true
+
+      # Steps 3: approval, audit and freshness, decided by lib/delivery/cli.ts.
+      - name: Check the candidate is still releasable
+        id: check
+        env:
+          COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+          AUDIT_PASSED: ${{ steps.audit.outputs.passed }}
+        run: |
+          source .github/scripts/release-lib.sh
+          work="$RUNNER_TEMP/release"
+          mkdir -p "$work"
+          account_id="$(aws sts get-caller-identity --query Account --output text)"
+          require_value "the account id" "$account_id"
+          mask_value "$account_id"
+          echo "ACCOUNT_ID=$account_id" >>"$GITHUB_ENV"
+          ACCOUNT_ID="$account_id"
+
+          store_get_optional "releases/$RELEASE_ID/record.json" "$work/record.json" || {
+            echo "The prepared record is missing." >&2
+            exit 1
+          }
+          record_etag="$STORE_ETAG"
+          known_id=""
+          if store_get_optional pointers/known-good.json "$work/known-good.json"; then
+            known_id="$(jq -r .current "$work/known-good.json")"
+          fi
+          store_get_optional pointers/latest-candidate.json "$work/latest.json" || echo 'null' >"$work/latest.json"
+          read_baseline "$known_id" >"$work/baseline.json"
+
+          # A component's change set must still exist (FR-005).
+          missing='[]'
+          for pair in agent-image:MaxHeight-Agent site-content:MaxHeight-Frontend; do
+            component="${pair%%:*}"
+            stack="${pair##*:}"
+            if jq -e --arg c "$component" '.classification.components | index($c)' "$work/record.json" >/dev/null \
+              && ! aws cloudformation describe-change-set --stack-name "$stack" \
+                --change-set-name "md-release-$RELEASE_ID" >/dev/null 2>&1; then
+              missing="$(jq -c --arg s "$stack" '. + [$s]' <<<"$missing")"
+            fi
+          done
+
+          jq -n --slurpfile record "$work/record.json" --slurpfile approvals "$RUNNER_TEMP/approvals.json" \
+            --slurpfile latest "$work/latest.json" --slurpfile baseline "$work/baseline.json" \
+            --arg owner "$GITHUB_REPOSITORY_OWNER" --arg head "$(cat "$RUNNER_TEMP/main-head.txt")" \
+            --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson missing "$missing" \
+            --argjson audit "$AUDIT_PASSED" '{
+              record: $record[0], owner: $owner, approvals: $approvals[0], auditPassed: $audit,
+              latestCandidate: $latest[0], mainHead: $head, currentBaseline: $baseline[0],
+              missingChangeSets: $missing, now: $now
+            }' >"$work/check-input.json"
+
+          if release_cli check-release --input "$work/check-input.json" --output "$work/check-output.json"; then
+            jq .record "$work/check-output.json" >"$work/record.json"
+            store_put "releases/$RELEASE_ID/record.json" "$work/record.json" "$record_etag"
+            put_summary "$work/record.json"
+            echo "proceed=true" >>"$GITHUB_OUTPUT"
+          else
+            # A refusal is a decision, not a broken build: record it and stop without executing.
+            if [ -s "$work/check-output.json" ]; then
+              jq .record "$work/check-output.json" >"$work/record.json"
+              store_put "releases/$RELEASE_ID/record.json" "$work/record.json" "$record_etag"
+              put_summary "$work/record.json"
+              echo "proceed=false" >>"$GITHUB_OUTPUT"
+            else
+              echo "The release check failed on its input." >&2
+              exit 1
+            fi
+          fi
+
+      - name: Open the GitHub deployment
+        id: deployment
+        if: steps.check.outputs.proceed == 'true'
+        env:
+          COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          id="$(jq -n --arg ref "$COMMIT" --arg description "Release $RELEASE_ID" '{
+              ref: $ref, environment: "production", description: $description,
+              auto_merge: false, required_contexts: [], production_environment: true
+            }' | gh api "repos/$GITHUB_REPOSITORY/deployments" --input - --jq .id)"
+          echo "id=$id" >>"$GITHUB_OUTPUT"
+
+      # The smoke-test browser is installed before production changes and before the
+      # verification clock starts, so the 15-minute budget below covers only verification.
+      - name: Install the smoke-test browser
+        if: steps.check.outputs.proceed == 'true'
+        timeout-minutes: 10
+        run: pnpm --filter @max-height/frontend exec playwright install --with-deps chromium >/dev/null 2>&1
+
+      # Step 4: execute the staged change sets, MaxHeight-Agent first. A failure in either
+      # leaves known-good where it was, even if MaxHeight-Agent is already live.
+      - name: Execute the change sets
+        id: execute
+        if: steps.check.outputs.proceed == 'true'
+        run: |
+          source .github/scripts/release-lib.sh
+          work="$RUNNER_TEMP/release"
+          fail() {
+            jq -n --slurpfile r "$work/record.json" --arg reason "$1" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+              '{record: $r[0], to: "failed", patch: {failureReason: $reason, endedAt: $at}}' >"$work/fail-input.json"
+            release_cli record --input "$work/fail-input.json" --output "$work/fail-output.json"
+            jq .record "$work/fail-output.json" >"$work/record.json"
+            store_get_optional "releases/$RELEASE_ID/record.json" "$work/discard.json"
+            store_put "releases/$RELEASE_ID/record.json" "$work/record.json" "$STORE_ETAG"
+            put_summary "$work/record.json"
+            exit 1
+          }
+          transition() {
+            jq -n --slurpfile r "$work/record.json" --arg to "$1" --argjson patch "$2" \
+              '{record: $r[0], to: $to, patch: $patch}' >"$work/step-input.json"
+            release_cli record --input "$work/step-input.json" --output "$work/step-output.json"
+            jq .record "$work/step-output.json" >"$work/record.json"
+            store_get_optional "releases/$RELEASE_ID/record.json" "$work/discard.json"
+            store_put "releases/$RELEASE_ID/record.json" "$work/record.json" "$STORE_ETAG"
+          }
+
+          transition releasing "{\"startedAt\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}"
+          for stack in "${STACKS[@]}"; do
+            # A stack with no change set to run (no changes, or none staged) is skipped.
+            status="$(aws cloudformation describe-change-set --stack-name "$stack" \
+              --change-set-name "md-release-$RELEASE_ID" --query Status --output text 2>/dev/null)" || status=NONE
+            # No changes for this stack: CloudFormation leaves a FAILED change set, so skip it.
+            if [ "$status" != CREATE_COMPLETE ]; then continue; fi
+            aws cloudformation execute-change-set --stack-name "$stack" \
+              --change-set-name "md-release-$RELEASE_ID" >/dev/null 2>&1 || fail change-set-failed
+            aws cloudformation wait stack-update-complete --stack-name "$stack" >/dev/null 2>&1 || fail change-set-failed
+          done
+          transition verifying '{}'
+
+      # Step 5: verification, bounded at 15 minutes (FR-017). No spend-bearing call is made.
+      # Budget for the 900 seconds: the poll stops starting new rounds at 480 s; a round is
+      # bounded by per-call timeouts (about 200 s worst case); the smoke test is capped at
+      # 120 s. The browser is already installed, so none of that time is spent on setup.
+      - name: Verify the release
+        id: verify
+        if: steps.check.outputs.proceed == 'true'
+        timeout-minutes: 15
+        env:
+          AWS_MAX_ATTEMPTS: '2'
+          AWS_RETRY_MODE: standard
+        run: |
+          source .github/scripts/release-lib.sh
+          work="$RUNNER_TEMP/release"
+          site="${SITE_URL%/}"
+          aws_call() { aws --cli-connect-timeout 10 --cli-read-timeout 20 "$@"; }
+          runtime_id="$(aws_call cloudformation describe-stacks --stack-name MaxHeight-Agent \
+            --query "Stacks[0].Outputs[?OutputKey=='RuntimeId'].OutputValue | [0]" --output text)"
+          require_value "the runtime id" "$runtime_id"
+          runtime_arn="$(aws_call cloudformation describe-stacks --stack-name MaxHeight-Agent \
+            --query "Stacks[0].Outputs[?OutputKey=='RuntimeArn'].OutputValue | [0]" --output text)"
+          require_value "the runtime ARN" "$runtime_arn"
+          mask_value "$runtime_arn"
+          digest="$(jq -r .artifacts.agentImage.digest "$work/record.json")"
+          require_value "the released digest" "$digest"
+          entry="$(jq -c .artifacts.entryAssets "$work/record.json")"
+          repository="cdk-hnb659fds-container-assets-$ACCOUNT_ID-us-west-2"
+
+          # Each round runs inside `if observe`, where `set -e` is off: every step that can
+          # fail says `|| return 1`, and the previous round's files are removed first so a
+          # failed call can never be mistaken for a fresh result.
+          observe() {
+            local uri tag live status headers redirect code type
+            rm -f "$work/runtime.json" "$work/verify-output.json" "$work/runtime-head.txt" "$work/runtime-body.txt"
+            aws_call bedrock-agentcore-control get-agent-runtime --agent-runtime-id "$runtime_id" \
+              --output json >"$work/runtime.json" || return 1
+            uri="$(jq -r '.agentRuntimeArtifact.containerConfiguration.containerUri' "$work/runtime.json")" || return 1
+            have_value "$uri" || return 1
+            # The tag already carries the release image prefix (md-release-<asset hash>).
+            tag="${uri##*:}"
+            live="$(aws_call ecr describe-images --repository-name "$repository" \
+              --image-ids "imageTag=$tag" --query 'imageDetails[0].imageDigest' --output text)" || return 1
+            have_value "$live" || return 1
+            pages='[]'
+            for path in / /privacy /auth/callback; do
+              status="$(curl -s --max-time 20 -o "$work/page.html" -w '%{http_code}' "$site$path")" || return 1
+              pages="$(jq -c --arg p "$path" --argjson s "$status" --rawfile h "$work/page.html" \
+                '. + [{path: $p, status: $s, html: $h}]' <<<"$pages")" || return 1
+            done
+            headers="$(curl -s --max-time 20 -I "$site/" | tr -d '\r' | awk -F': ' 'NF > 1 {print tolower($1) "\t" $2}' \
+              | jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {(.[0]): .[1]}) | add')" || return 1
+            redirect="$(curl -s --max-time 20 -o /dev/null -w '%{http_code} %{redirect_url}' "http://${site#https://}/")" || return 1
+            curl -s --max-time 20 -o "$work/runtime-body.txt" -w '%{http_code}\n%{content_type}' -X POST \
+              -H 'Content-Type: application/json' -d '{}' \
+              "https://bedrock-agentcore.us-west-2.amazonaws.com/runtimes/$(jq -rn --arg a "$runtime_arn" '$a|@uri')/invocations?qualifier=DEFAULT" \
+              >"$work/runtime-head.txt" || return 1
+            code="$(sed -n 1p "$work/runtime-head.txt")"
+            type="$(sed -n 2p "$work/runtime-head.txt")"
+            status="$(jq -r .status "$work/runtime.json")" || return 1
+            jq -n --arg released "$digest" --arg status "$status" --arg live "$live" \
+              --argjson entry "$entry" --argjson pages "$pages" --argjson headers "$headers" \
+              --arg redirect "$redirect" --rawfile body "$work/runtime-body.txt" \
+              --arg code "$code" --arg type "$type" '{
+                releasedDigest: $released,
+                runtime: {status: $status, imageDigest: $live},
+                entryAssets: $entry,
+                pages: $pages,
+                security: {headers: $headers, redirect: {status: ($redirect | split(" ")[0] | tonumber), location: ($redirect | split(" ")[1] // null)}},
+                signedOutRuntime: {status: ($code | tonumber), contentType: $type, body: $body}
+              }' >"$work/verify-input.json" || return 1
+            release_cli verify --input "$work/verify-input.json" --output "$work/verify-output.json"
+          }
+
+          # Poll until every check passes or the deadline passes. A failed round (a check not
+          # yet true, or a call that timed out) is retried; only the deadline ends the loop.
+          deadline=$((SECONDS + 480))
+          result=timeout
+          until [ "$SECONDS" -ge "$deadline" ]; do
+            if observe; then result=pass; break; fi
+            sleep 30
+          done
+          if [ -s "$work/verify-output.json" ]; then
+            jq -c .verification "$work/verify-output.json" >"$work/verification.json"
+          else
+            echo '{"result":"timeout","checks":[]}' >"$work/verification.json"
+          fi
+          # The deadline passing is a timeout, not a failure (data-model.md: Verification).
+          if [ "$result" = timeout ]; then
+            jq -c '.result = "timeout"' "$work/verification.json" >"$work/verification.next"
+            mv "$work/verification.next" "$work/verification.json"
+          fi
+
+          # Check 5: a headless browser loads the site (R11). Its failure is a failed check.
+          # The browser was installed by an earlier step, outside this step's 15-minute budget.
+          if [ "$result" = pass ]; then
+            if DEPLOYED_BASE_URL="$site" timeout 120 pnpm --filter @max-height/frontend exec playwright test \
+              -c playwright.deployed.config.ts >/dev/null 2>&1; then
+              smoke=pass
+            else
+              smoke=fail
+              result=fail
+            fi
+            jq -c --arg s "$smoke" --arg r "$result" \
+              '.checks += [{name: "deployed-smoke", result: $s}] | .result = $r' \
+              "$work/verification.json" >"$work/verification.next" && mv "$work/verification.next" "$work/verification.json"
+          fi
+          echo "result=$result" >>"$GITHUB_OUTPUT"
+
+      - name: Record the outcome
+        id: outcome
+        # always(): a verification step that was cut off still gets its outcome recorded.
+        if: always() && steps.check.outputs.proceed == 'true' && steps.verify.outcome != 'skipped'
+        run: |
+          source .github/scripts/release-lib.sh
+          work="$RUNNER_TEMP/release"
+          now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          store_get_optional "releases/$RELEASE_ID/record.json" "$work/record.json"
+          etag="$STORE_ETAG"
+          # A verification that never finished (the step was cut off) is recorded as a timeout.
+          if [ ! -s "$work/verification.json" ]; then
+            echo '{"result":"timeout","checks":[]}' >"$work/verification.json"
+          fi
+          if [ "${{ steps.verify.outputs.result }}" = pass ]; then
+            jq -n --slurpfile r "$work/record.json" --slurpfile v "$work/verification.json" --arg at "$now" \
+              '{record: $r[0], to: "verified", patch: {verification: $v[0], endedAt: $at}}' >"$work/outcome-input.json"
+            if store_get_optional pointers/known-good.json "$work/known-good.json"; then
+              pointer_etag="$STORE_ETAG"
+              jq --slurpfile k "$work/known-good.json" '. + {knownGood: $k[0]}' "$work/outcome-input.json" >"$work/outcome-input.next"
+              mv "$work/outcome-input.next" "$work/outcome-input.json"
+            else
+              pointer_etag=""
+            fi
+            release_cli record --input "$work/outcome-input.json" --output "$work/outcome.json"
+            jq .record "$work/outcome.json" >"$work/record.json"
+            store_put "releases/$RELEASE_ID/record.json" "$work/record.json" "$etag"
+            jq .knownGood "$work/outcome.json" >"$work/known-good.next.json"
+            store_put pointers/known-good.json "$work/known-good.next.json" "$pointer_etag"
+          else
+            jq -n --slurpfile r "$work/record.json" --slurpfile v "$work/verification.json" --arg at "$now" \
+              '{record: $r[0], to: "failed", patch: {failureReason: "verification-failed", verification: $v[0], endedAt: $at}}' \
+              >"$work/outcome-input.json"
+            release_cli record --input "$work/outcome-input.json" --output "$work/outcome.json"
+            jq .record "$work/outcome.json" >"$work/record.json"
+            store_put "releases/$RELEASE_ID/record.json" "$work/record.json" "$etag"
+          fi
+          put_summary "$work/record.json"
+
+      # A step cut off mid-release (the run was cancelled, a step timed out, the runner was
+      # lost) must not leave the record saying "verifying" or "releasing". Best effort: it
+      # needs the role's credentials to still be valid, so it cannot fail the run itself.
+      - name: Settle a record left in flight
+        if: always() && steps.check.outputs.proceed == 'true'
+        continue-on-error: true
+        run: |
+          source .github/scripts/release-lib.sh
+          work="$RUNNER_TEMP/release"
+          store_get_optional "releases/$RELEASE_ID/record.json" "$work/settle.json" || exit 0
+          etag="$STORE_ETAG"
+          state="$(jq -r .state "$work/settle.json")"
+          now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          case "$state" in
+            verifying)
+              jq -n --slurpfile r "$work/settle.json" --arg at "$now" \
+                '{record: $r[0], to: "failed", patch: {failureReason: "verification-failed", verification: {result: "timeout", checks: []}, endedAt: $at}}' \
+                >"$work/settle-input.json"
+              ;;
+            releasing)
+              jq -n --slurpfile r "$work/settle.json" '{record: $r[0], interrupted: true}' >"$work/settle-input.json"
+              ;;
+            *) exit 0 ;;
+          esac
+          release_cli record --input "$work/settle-input.json" --output "$work/settle-output.json"
+          jq .record "$work/settle-output.json" >"$work/settle-record.json"
+          store_put "releases/$RELEASE_ID/record.json" "$work/settle-record.json" "$etag"
+          put_summary "$work/settle-record.json"
+
+      - name: Close the GitHub deployment
+        if: always() && steps.deployment.outputs.id != ''
+        run: |
+          state=failure
+          if [ "${{ steps.verify.outputs.result }}" = pass ]; then state=success; fi
+          gh api "repos/$GITHUB_REPOSITORY/deployments/${{ steps.deployment.outputs.id }}/statuses" \
+            -f state="$state" -f description="Release $RELEASE_ID" >/dev/null
+
+      - name: Fail the run when verification failed
+        if: steps.verify.outputs.result == 'fail' || steps.verify.outputs.result == 'timeout'
+        run: |
+          echo "Verification did not pass; see the release summary." >&2
+          exit 1
+
+      # Cleanup (research R10): only digests recorded in our own release records, and never
+      # one in the keep set. Every stored record is validated in full by the CLI before any
+      # digest in it is used, each digest is checked again here against the sha256 form, and
+      # the delete request is built as JSON, never as an expanded shell word list. Only images
+      # whose tags all start with the release prefix are deleted (S1). A failure here fails
+      # the run; the release stays verified.
+      - name: Clean up old agent images
+        if: steps.verify.outputs.result == 'pass'
+        run: |
+          source .github/scripts/release-lib.sh
+          work="$RUNNER_TEMP/release"
+          repository="cdk-hnb659fds-container-assets-$ACCOUNT_ID-us-west-2"
+          aws s3api list-objects-v2 --bucket "$RELEASE_STORE" --prefix releases/ \
+            --query "Contents[?ends_with(Key, '/record.json')].Key" --output json >"$work/record-keys.json"
+          echo '[]' >"$work/records.json"
+          while IFS= read -r key; do
+            store_get_optional "$key" "$work/one.json" || continue
+            jq -c --slurpfile r "$work/one.json" '. + [$r[0]]' \
+              "$work/records.json" >"$work/records.next"
+            mv "$work/records.next" "$work/records.json"
+          done < <(jq -r '.[]?' "$work/record-keys.json")
+          store_get_optional pointers/known-good.json "$work/known-good.json" || echo 'null' >"$work/known-good.json"
+          store_get_optional pointers/latest-candidate.json "$work/latest.json" || echo 'null' >"$work/latest.json"
+          deployed="$(jq -r .artifacts.agentImage.digest "$work/record.json")"
+          require_value "the deployed digest" "$deployed"
+          jq -n --slurpfile records "$work/records.json" --slurpfile known "$work/known-good.json" \
+            --slurpfile latest "$work/latest.json" --arg deployed "$deployed" '{
+              records: $records[0], knownGood: $known[0], latestCandidate: $latest[0], deployedDigest: $deployed
+            }' >"$work/cleanup-input.json"
+          release_cli cleanup --input "$work/cleanup-input.json" --output "$work/cleanup-output.json"
+
+          # batch-delete-image accepts at most 100 images per call.
+          jq -c '.digests | [range(0; length; 100) as $i | .[$i:$i+100]] | .[]' \
+            "$work/cleanup-output.json" >"$work/batches.jsonl"
+          while IFS= read -r batch; do
+            [ -n "$batch" ] || continue
+            if ! jq -e 'length > 0 and length <= 100 and all(.[]; type == "string" and test("^sha256:[0-9a-f]{64}$"))' \
+              <<<"$batch" >/dev/null; then
+              echo "Cleanup refused a digest that is not a sha256 image digest." >&2
+              exit 1
+            fi
+            ids='[]'
+            while IFS= read -r digest; do
+              # An image that cannot be described (already gone, or not readable) is skipped,
+              # never deleted. One carrying a tag outside our prefix is not ours to delete.
+              tags="$(aws ecr describe-images --repository-name "$repository" \
+                --image-ids "imageDigest=$digest" --query 'imageDetails[0].imageTags' --output json 2>/dev/null)" || continue
+              if jq -e '. == null or all(.[]; startswith("md-release-"))' <<<"$tags" >/dev/null; then
+                ids="$(jq -c --arg d "$digest" '. + [{imageDigest: $d}]' <<<"$ids")"
+              fi
+            done < <(jq -r '.[]' <<<"$batch")
+            if [ "$ids" != '[]' ]; then
+              jq -n --arg repo "$repository" --argjson ids "$ids" \
+                '{repositoryName: $repo, imageIds: $ids}' >"$work/delete.json"
+              aws ecr batch-delete-image --cli-input-json "file://$work/delete.json" >/dev/null
+            fi
+          done <"$work/batches.jsonl"

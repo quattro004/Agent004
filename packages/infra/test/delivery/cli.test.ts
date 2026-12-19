@@ -1,0 +1,638 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runCli, type CliIo } from '../../lib/delivery/cli.js';
+import type { ChangeSet } from '../../lib/delivery/classify.js';
+import { validateRecord } from '../../lib/delivery/record.js';
+import { buildRecord } from './build-record.js';
+
+const fixtureDir = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
+const fixture = (name: string) =>
+  JSON.parse(readFileSync(join(fixtureDir, `${name}.json`), 'utf8')) as ChangeSet;
+
+const owner = 'quattro004';
+const accountId = '123456789012';
+const digest = (n: number) => `sha256:${n.toString(16).padStart(64, '0')}`;
+
+/** An in-memory stand-in for the file system and the two output streams. */
+function harness(files: Record<string, unknown>) {
+  const written: Record<string, string> = {};
+  let stdout = '';
+  let stderr = '';
+  const io: CliIo = {
+    readFile: (path) => {
+      if (!(path in files)) throw new Error(`ENOENT ${path}`);
+      const value = files[path];
+      return typeof value === 'string' ? value : JSON.stringify(value);
+    },
+    writeFile: (path, text) => {
+      written[path] = text;
+    },
+    stdout: (text) => {
+      stdout += text;
+    },
+    stderr: (text) => {
+      stderr += text;
+    },
+  };
+  return {
+    run: (...argv: string[]) => runCli(argv, io),
+    out: () => JSON.parse(stdout || 'null') as Record<string, any>,
+    stdout: () => stdout,
+    stderr: () => stderr,
+    written,
+  };
+}
+
+const noChanges = {
+  'MaxHeight-Agent': fixture('agent-no-changes'),
+  'MaxHeight-Frontend': fixture('frontend-no-changes'),
+};
+
+function prepareInput(overrides: Record<string, unknown> = {}) {
+  const { classification: _c, state: _s, ...base } = buildRecord();
+  return {
+    ...base,
+    changeSets: { ...noChanges, 'MaxHeight-Agent': fixture('agent-image-only') },
+    changedPaths: ['packages/infra/lib/agent-stack.ts'],
+    ...overrides,
+  };
+}
+
+describe('delivery CLI: dispatch', () => {
+  test('an unknown command exits non-zero and says how to use it', () => {
+    const h = harness({});
+
+    expect(h.run('frobnicate')).toBe(2);
+    expect(h.stderr()).toContain('Unknown command frobnicate');
+    expect(h.stderr()).toContain('prepare');
+  });
+
+  test('no command exits non-zero', () => {
+    expect(harness({}).run()).toBe(2);
+  });
+
+  test('a command with no --input exits non-zero', () => {
+    const h = harness({});
+
+    expect(h.run('prepare')).toBe(2);
+    expect(h.stderr()).toContain('--input');
+  });
+
+  test('an unreadable input file exits non-zero', () => {
+    expect(harness({}).run('prepare', '--input', 'missing.json')).toBe(2);
+  });
+
+  test('input that is not JSON exits non-zero', () => {
+    expect(harness({ 'in.json': '{nope' }).run('prepare', '--input', 'in.json')).toBe(2);
+  });
+
+  test('--output writes the JSON to a file instead of stdout', () => {
+    const h = harness({ 'in.json': prepareInput() });
+
+    expect(h.run('prepare', '--input', 'in.json', '--output', 'out.json')).toBe(0);
+    expect(h.stdout()).toBe('');
+    expect(JSON.parse(h.written['out.json']).record.state).toBe('prepared');
+  });
+});
+
+describe('delivery CLI: prepare', () => {
+  test('a routine candidate becomes a valid prepared record and the latest candidate', () => {
+    const h = harness({ 'in.json': prepareInput() });
+
+    expect(h.run('prepare', '--input', 'in.json')).toBe(0);
+    const { record, latestCandidate } = h.out();
+    expect(record.state).toBe('prepared');
+    expect(record.classification).toEqual({
+      class: 'routine',
+      components: ['agent-image'],
+      reasons: [],
+    });
+    expect(validateRecord(record)).toEqual([]);
+    expect(latestCandidate).toEqual({
+      releaseId: record.releaseId,
+      commit: record.commit,
+      preparedAt: record.preparedAt,
+    });
+  });
+
+  test('a persona change is prepared as a behavior change', () => {
+    const h = harness({
+      'in.json': prepareInput({ changedPaths: ['packages/agent/src/personality/persona.ts'] }),
+    });
+
+    expect(h.run('prepare', '--input', 'in.json')).toBe(0);
+    expect(h.out().record.classification.class).toBe('behavior-change');
+    expect(h.out().record.state).toBe('prepared');
+  });
+
+  test('a first release (baseline commit unknown) is prepared as a behavior change', () => {
+    const h = harness({ 'in.json': prepareInput({ changedPaths: 'unknown' }) });
+
+    expect(h.run('prepare', '--input', 'in.json')).toBe(0);
+    expect(h.out().record.state).toBe('prepared');
+    expect(h.out().record.classification).toEqual({
+      class: 'behavior-change',
+      components: ['agent-image'],
+      reasons: ['baseline commit unknown'],
+    });
+    expect(validateRecord(h.out().record)).toEqual([]);
+    expect(h.out().latestCandidate).not.toBeNull();
+  });
+
+  test.each([
+    [
+      'infrastructure',
+      { changeSets: { ...noChanges, 'MaxHeight-Frontend': fixture('frontend-added-resource') } },
+      'infrastructure',
+    ],
+  ])(
+    'a %s candidate is recorded as refused and is not a latest candidate',
+    (_name, input, reason) => {
+      const h = harness({ 'in.json': prepareInput(input) });
+
+      // A refusal is a normal outcome of prepare, not a red build (release-workflow.md).
+      expect(h.run('prepare', '--input', 'in.json')).toBe(0);
+      expect(h.out().record.state).toBe('refused');
+      expect(h.out().record.refusal.reason).toBe(reason);
+      expect(h.out().latestCandidate).toBeNull();
+      expect(validateRecord(h.out().record)).toEqual([]);
+    },
+  );
+
+  test('a rollback is not supported yet and exits non-zero (tasks.md C8)', () => {
+    const h = harness({ 'in.json': prepareInput({ kind: 'rollback', rollbackOf: 'x' }) });
+
+    expect(h.run('prepare', '--input', 'in.json')).toBe(2);
+    expect(h.stderr()).toContain('rollback');
+  });
+
+  test('a missing stack response is refused, never a no-op', () => {
+    const h = harness({
+      'in.json': prepareInput({ changeSets: { 'MaxHeight-Agent': fixture('agent-no-changes') } }),
+    });
+
+    h.run('prepare', '--input', 'in.json');
+
+    expect(h.out().record.refusal.reason).toBe('infrastructure');
+  });
+});
+
+describe('delivery CLI: check-release', () => {
+  const approval = (comment = '') => ({
+    state: 'approved',
+    user: { login: owner },
+    comment,
+    environments: [{ name: 'production' }],
+  });
+  const candidate = buildRecord();
+
+  function releaseInput(overrides: Record<string, unknown> = {}) {
+    return {
+      record: candidate,
+      owner,
+      approvals: [approval()],
+      auditPassed: true,
+      latestCandidate: { releaseId: candidate.releaseId, commit: candidate.commit },
+      mainHead: candidate.commit,
+      currentBaseline: candidate.baseline,
+      missingChangeSets: [],
+      now: '2026-12-18T11:00:00Z',
+      ...overrides,
+    };
+  }
+
+  test('an owner-approved fresh candidate is approved', () => {
+    const h = harness({ 'in.json': releaseInput() });
+
+    expect(h.run('check-release', '--input', 'in.json')).toBe(0);
+    expect(h.out().record).toMatchObject({
+      state: 'approved',
+      approver: owner,
+      approvedAt: '2026-12-18T11:00:00Z',
+    });
+    expect(validateRecord(h.out().record)).toEqual([]);
+  });
+
+  test('a behavior change needs the golden-set comment, and records the confirmation', () => {
+    const behavior = buildRecord({
+      classification: { class: 'behavior-change', components: ['agent-image'], reasons: [] },
+    });
+    const without = harness({
+      'in.json': releaseInput({ record: behavior, approvals: [approval('lgtm')] }),
+    });
+    const withComment = harness({
+      'in.json': releaseInput({ record: behavior, approvals: [approval('golden-set reviewed')] }),
+    });
+
+    expect(without.run('check-release', '--input', 'in.json')).toBe(1);
+    expect(without.out().refused.reason).toBe('rejected');
+    expect(withComment.run('check-release', '--input', 'in.json')).toBe(0);
+    expect(withComment.out().record.confirmations).toEqual({ goldenSet: true });
+    expect(validateRecord(withComment.out().record)).toEqual([]);
+  });
+
+  test('a first release, prepared with an unknown baseline commit, needs the golden-set comment', () => {
+    const prepared = harness({ 'in.json': prepareInput({ changedPaths: 'unknown' }) });
+    expect(prepared.run('prepare', '--input', 'in.json')).toBe(0);
+    const first = prepared.out().record;
+    const input = (comment: string) =>
+      releaseInput({
+        record: first,
+        approvals: [approval(comment)],
+        latestCandidate: { releaseId: first.releaseId, commit: first.commit },
+        mainHead: first.commit,
+        currentBaseline: first.baseline,
+      });
+
+    const without = harness({ 'in.json': input('lgtm') });
+    const withComment = harness({ 'in.json': input('golden-set reviewed') });
+
+    expect(first.baseline.knownGoodReleaseId).toBeNull();
+    expect(without.run('check-release', '--input', 'in.json')).toBe(1);
+    expect(withComment.run('check-release', '--input', 'in.json')).toBe(0);
+    expect(withComment.out().record.state).toBe('approved');
+  });
+
+  test('another approver exits non-zero with reason rejected, and the record is rejected', () => {
+    const h = harness({
+      'in.json': releaseInput({ approvals: [{ ...approval(), user: { login: 'someone-else' } }] }),
+    });
+
+    expect(h.run('check-release', '--input', 'in.json')).toBe(1);
+    expect(h.out().refused.reason).toBe('rejected');
+    expect(h.out().record.state).toBe('rejected');
+  });
+
+  test('a failed audit exits non-zero with reason audit', () => {
+    const h = harness({ 'in.json': releaseInput({ auditPassed: false }) });
+
+    expect(h.run('check-release', '--input', 'in.json')).toBe(1);
+    expect(h.out().refused.reason).toBe('audit');
+    expect(h.out().record.state).toBe('refused');
+  });
+
+  test('a candidate that is no longer the main head ends superseded and exits non-zero', () => {
+    const h = harness({ 'in.json': releaseInput({ mainHead: 'f'.repeat(40) }) });
+
+    expect(h.run('check-release', '--input', 'in.json')).toBe(1);
+    expect(h.out().refused.reason).toBe('superseded');
+    expect(h.out().record.state).toBe('superseded');
+    expect(validateRecord(h.out().record)).toEqual([]);
+  });
+
+  test('a candidate whose change set has gone ends refused as stale', () => {
+    const h = harness({ 'in.json': releaseInput({ missingChangeSets: ['MaxHeight-Agent'] }) });
+
+    expect(h.run('check-release', '--input', 'in.json')).toBe(1);
+    expect(h.out().refused).toEqual({
+      reason: 'stale',
+      details: ['MaxHeight-Agent: change set no longer exists'],
+    });
+    expect(h.out().record).toMatchObject({ state: 'refused', refusal: { reason: 'stale' } });
+    expect(validateRecord(h.out().record)).toEqual([]);
+  });
+
+  test('only a prepared record can be released', () => {
+    const h = harness({ 'in.json': releaseInput({ record: buildRecord({ state: 'verified' }) }) });
+
+    expect(h.run('check-release', '--input', 'in.json')).toBe(2);
+  });
+});
+
+describe('delivery CLI: record', () => {
+  test('applies a legal transition and validates the result', () => {
+    const h = harness({
+      'in.json': {
+        record: buildRecord({ state: 'approved' }),
+        to: 'releasing',
+        patch: { startedAt: '2026-12-18T11:01:00Z' },
+      },
+    });
+
+    expect(h.run('record', '--input', 'in.json')).toBe(0);
+    expect(h.out().record).toMatchObject({ state: 'releasing', startedAt: '2026-12-18T11:01:00Z' });
+  });
+
+  test('an illegal transition exits 2 (bad input), not 1 (a refusal)', () => {
+    const h = harness({ 'in.json': { record: buildRecord(), to: 'verified' } });
+
+    expect(h.run('record', '--input', 'in.json')).toBe(2);
+    expect(h.stderr()).toContain('Illegal release state transition prepared -> verified');
+  });
+
+  test('a failure with no reason exits 2', () => {
+    const h = harness({ 'in.json': { record: buildRecord({ state: 'releasing' }), to: 'failed' } });
+
+    expect(h.run('record', '--input', 'in.json')).toBe(2);
+  });
+
+  test('a verified record moves the known-good pointer', () => {
+    const h = harness({
+      'in.json': {
+        record: buildRecord({ state: 'verifying' }),
+        to: 'verified',
+        patch: { verification: { result: 'pass', checks: [] } },
+        knownGood: { current: '20261217T090000Z-0000001', history: ['20261217T090000Z-0000001'] },
+      },
+    });
+
+    expect(h.run('record', '--input', 'in.json')).toBe(0);
+    expect(h.out().knownGood).toEqual({
+      current: '20261218T101500Z-abc1234',
+      history: ['20261218T101500Z-abc1234', '20261217T090000Z-0000001'],
+    });
+  });
+
+  // R6/R7: nothing becomes known-good on a failed or missing verification, and a patch
+  // cannot rewrite what was prepared.
+  test('verified without a passing verification exits 2 and promotes nothing', () => {
+    for (const patch of [{}, { verification: { result: 'fail', checks: [] } }]) {
+      const h = harness({
+        'in.json': { record: buildRecord({ state: 'verifying' }), to: 'verified', patch },
+      });
+
+      expect(h.run('record', '--input', 'in.json')).toBe(2);
+      expect(h.stdout()).toBe('');
+    }
+  });
+
+  test('a patch that rewrites the candidate exits 2', () => {
+    const h = harness({
+      'in.json': {
+        record: buildRecord({ state: 'approved' }),
+        to: 'releasing',
+        patch: { commit: 'f'.repeat(40) },
+      },
+    });
+
+    expect(h.run('record', '--input', 'in.json')).toBe(2);
+    expect(h.stderr()).toContain('A transition cannot change commit');
+  });
+
+  test('any other transition leaves the known-good pointer out of the output', () => {
+    const h = harness({ 'in.json': { record: buildRecord(), to: 'approved' } });
+
+    h.run('record', '--input', 'in.json');
+
+    expect(h.out()).not.toHaveProperty('knownGood');
+  });
+
+  test('a run that found a releasing record with no live run marks it interrupted', () => {
+    const h = harness({
+      'in.json': { record: buildRecord({ state: 'releasing' }), interrupted: true },
+    });
+
+    expect(h.run('record', '--input', 'in.json')).toBe(0);
+    expect(h.out().record).toMatchObject({ state: 'failed', failureReason: 'interrupted' });
+  });
+});
+
+describe('delivery CLI: summary', () => {
+  test('renders the sanitized markdown for a record', () => {
+    const h = harness({ 'in.json': { record: buildRecord(), accountId } });
+
+    expect(h.run('summary', '--input', 'in.json')).toBe(0);
+    expect(h.out().markdown).toContain('### Max Height release candidate 20261218T101500Z-abc1234');
+  });
+
+  test('refuses sensitive content, exits non-zero, and does not echo it', () => {
+    const record = buildRecord({
+      classification: {
+        class: 'infrastructure',
+        components: [],
+        reasons: ['mail owner@example.com'],
+      },
+    });
+    const h = harness({ 'in.json': { record, accountId } });
+
+    expect(h.run('summary', '--input', 'in.json')).toBe(1);
+    expect(h.stderr()).toContain('sensitive');
+    expect(h.stderr() + h.stdout()).not.toContain('owner@example.com');
+  });
+});
+
+describe('delivery CLI: verify', () => {
+  const passing = {
+    releasedDigest: digest(1),
+    runtime: { status: 'READY', imageDigest: digest(1) },
+    entryAssets: ['index-abc123.js'],
+    pages: ['/', '/privacy', '/auth/callback'].map((path) => ({
+      path,
+      status: 200,
+      html: '<script src="/assets/index-abc123.js">',
+    })),
+    security: {
+      headers: {
+        'content-security-policy': "default-src 'self'",
+        'x-content-type-options': 'nosniff',
+        'x-frame-options': 'DENY',
+        'referrer-policy': 'no-referrer',
+        'strict-transport-security': 'max-age=1',
+      },
+      redirect: { status: 301, location: 'https://example.invalid/' },
+    },
+    signedOutRuntime: { status: 403, contentType: 'application/json', body: '{}' },
+  };
+
+  test('all four checks passing exits zero', () => {
+    const h = harness({ 'in.json': passing });
+
+    expect(h.run('verify', '--input', 'in.json')).toBe(0);
+    expect(h.out().verification).toEqual({
+      result: 'pass',
+      checks: [
+        { name: 'runtime', result: 'pass' },
+        { name: 'site-entry-assets', result: 'pass' },
+        { name: 'security', result: 'pass' },
+        { name: 'signed-out-runtime', result: 'pass' },
+      ],
+    });
+  });
+
+  test('a failing check exits non-zero and names the mismatch', () => {
+    const h = harness({
+      'in.json': {
+        ...passing,
+        signedOutRuntime: { status: 200, contentType: 'application/json', body: '{}' },
+      },
+    });
+
+    expect(h.run('verify', '--input', 'in.json')).toBe(1);
+    expect(h.out().verification.result).toBe('fail');
+    expect(h.out().mismatches).toEqual({
+      'signed-out-runtime': ['status is 200, not an authorization error'],
+    });
+  });
+});
+
+describe('delivery CLI: cleanup', () => {
+  const records = [1, 2, 3].map((n) =>
+    buildRecord({
+      releaseId: `2026121${n}T090000Z-000000${n}`,
+      state: 'verified',
+      artifacts: { ...buildRecord().artifacts, agentImage: { digest: digest(n), assetHash: 'h' } },
+    }),
+  );
+  const cleanupInput = (overrides: Record<string, unknown> = {}) => ({
+    records,
+    knownGood: { current: records[2].releaseId, history: [records[2].releaseId] },
+    latestCandidate: null,
+    deployedDigest: digest(3),
+    ...overrides,
+  });
+
+  test('prints the digests that may be deleted', () => {
+    const h = harness({ 'in.json': cleanupInput() });
+
+    expect(h.run('cleanup', '--input', 'in.json')).toBe(0);
+    expect(h.out()).toEqual({ digests: [digest(1), digest(2)] });
+  });
+
+  test('exits 1 rather than guess when the known-good pointer is missing', () => {
+    const h = harness({ 'in.json': cleanupInput({ knownGood: null }) });
+
+    expect(h.run('cleanup', '--input', 'in.json')).toBe(1);
+  });
+
+  // S2: the store is trusted by later runs, so a stored record that does not validate
+  // stops the cleanup instead of contributing a digest to a delete command.
+  test.each([
+    ['a record that is not valid', { records: [...records, { ...records[0], commit: 'x' }] }],
+    [
+      'a forged digest',
+      {
+        records: [
+          ...records,
+          {
+            ...records[0],
+            releaseId: '20261219T090000Z-0000009',
+            artifacts: {
+              ...records[0].artifacts,
+              agentImage: { digest: 'latest --repository-name other', assetHash: 'h' },
+            },
+          },
+        ],
+      },
+    ],
+    ['records that are not a list', { records: 'nope' }],
+    ['a malformed known-good pointer', { knownGood: { current: 'x', history: ['x'] } }],
+    [
+      'a known-good history that does not start at current',
+      { knownGood: { current: records[2].releaseId, history: [records[0].releaseId] } },
+    ],
+    ['a malformed latest candidate', { latestCandidate: { releaseId: 'x' } }],
+  ])('exits 2 for %s, with nothing on stdout', (_name, overrides) => {
+    const h = harness({ 'in.json': cleanupInput(overrides) });
+
+    expect(h.run('cleanup', '--input', 'in.json')).toBe(2);
+    expect(h.stdout()).toBe('');
+    expect(h.stderr() + h.stdout()).not.toContain('--repository-name');
+  });
+});
+
+// R7: the contract's exit codes. 2 is malformed input, validation or an illegal transition;
+// 1 is a refusal or a failed check; 0 is done.
+describe('delivery CLI: malformed input exits 2', () => {
+  test.each([
+    ['null changedPaths', { changedPaths: null }],
+    ['changedPaths that is a string', { changedPaths: 'packages/agent/src/personality/x.ts' }],
+    ['a changedPaths entry that is not a string', { changedPaths: [1] }],
+    ['changeSets that is not an object', { changeSets: 'nope' }],
+    ['null changeSets', { changeSets: null }],
+    ['a base record that is not valid', { commit: 'abc' }],
+  ])('prepare with %s', (_name, overrides) => {
+    const h = harness({ 'in.json': prepareInput(overrides) });
+
+    expect(h.run('prepare', '--input', 'in.json')).toBe(2);
+    expect(h.stdout()).toBe('');
+  });
+
+  test('a stored record that is not valid is refused by every command that reads one', () => {
+    const bad = { ...buildRecord(), state: 'done' };
+    const inputs: [string, Record<string, unknown>][] = [
+      [
+        'check-release',
+        { record: bad, owner, approvals: [], now: 'x', currentBaseline: {}, missingChangeSets: [] },
+      ],
+      ['record', { record: bad, to: 'approved' }],
+      ['record', { record: bad, interrupted: true }],
+      ['summary', { record: bad, accountId }],
+    ];
+    for (const [command, input] of inputs) {
+      const h = harness({ 'in.json': input });
+
+      expect(h.run(command, '--input', 'in.json')).toBe(2);
+      expect(h.stdout()).toBe('');
+    }
+  });
+
+  test('a malformed latest candidate or known-good pointer exits 2', () => {
+    const candidate = buildRecord();
+    const checkInput = {
+      record: candidate,
+      owner,
+      approvals: [],
+      auditPassed: true,
+      mainHead: candidate.commit,
+      currentBaseline: candidate.baseline,
+      missingChangeSets: [],
+      now: '2026-12-18T11:00:00Z',
+    };
+    const bad: [string, string, Record<string, unknown>][] = [
+      ['check-release', 'latestCandidate', { ...checkInput, latestCandidate: { releaseId: 7 } }],
+      [
+        'record',
+        'knownGood',
+        {
+          record: buildRecord({ state: 'verifying' }),
+          to: 'verified',
+          patch: { verification: { result: 'pass', checks: [] } },
+          knownGood: { current: 'nope', history: [] },
+        },
+      ],
+    ];
+    for (const [command, , input] of bad) {
+      const h = harness({ 'in.json': input });
+
+      expect(h.run(command, '--input', 'in.json')).toBe(2);
+    }
+  });
+
+  test('a quoted persona path is refused as infrastructure, not released (R1)', () => {
+    const h = harness({
+      'in.json': prepareInput({
+        changedPaths: ['"packages/agent/src/personality/caf\\303\\251.ts"'],
+      }),
+    });
+
+    expect(h.run('prepare', '--input', 'in.json')).toBe(0);
+    expect(h.out().record).toMatchObject({
+      state: 'refused',
+      refusal: { reason: 'infrastructure' },
+    });
+    expect(h.out().latestCandidate).toBeNull();
+  });
+});
+
+describe('delivery CLI: check-aws-cli (R9)', () => {
+  const banner = (v: string) => `aws-cli/${v} Python/3.13.2 Linux/6.8 exe/x86_64 prompt/off\n`;
+
+  test('a new enough CLI exits 0', () => {
+    const h = harness({ 'in.json': { versionOutput: banner('2.27.1') } });
+
+    expect(h.run('check-aws-cli', '--input', 'in.json')).toBe(0);
+    expect(h.out().ok).toBe(true);
+  });
+
+  test('an old CLI exits 1 and says what to do', () => {
+    const h = harness({ 'in.json': { versionOutput: banner('2.17.0') } });
+
+    expect(h.run('check-aws-cli', '--input', 'in.json')).toBe(1);
+    expect(h.out().message).toContain('2.22.5');
+  });
+
+  test('input without the version output exits 2', () => {
+    expect(harness({ 'in.json': {} }).run('check-aws-cli', '--input', 'in.json')).toBe(2);
+  });
+});
