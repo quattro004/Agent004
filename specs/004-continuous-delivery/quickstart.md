@@ -40,7 +40,7 @@ These are owner-only steps. Every AWS step uses temporary credentials in environ
 
 ## 2. Supervised pilot (FR-016)
 
-1. **Baseline inventory.** Record which commit production is running, or record it as unknown. (There is no drift step: tasks.md C9. A release that updates the runtime overwrites console edits such as `MAX_OUTPUT_TOKENS=400`; the owner accepts that.)
+1. **Baseline inventory.** Record which commit production is running, or record it as unknown. (An unknown baseline makes the first candidate a `behavior-change` with the reason "baseline commit unknown", so approve it with a comment containing `golden-set reviewed`: tasks.md C20.) (There is no drift step: tasks.md C9. A release that updates the runtime overwrites console edits such as `MAX_OUTPUT_TOKENS=400`; the owner accepts that.)
 2. **Merge a small routine change** (for example, site copy). Watch `prepare`:
    - Classification is `routine` with component `site-content`.
    - The public summary contains no account ID, ARN or email (SC-004). Search the full log for the account ID and the `arn:` pattern.

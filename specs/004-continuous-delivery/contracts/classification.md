@@ -34,8 +34,6 @@ Escalation from source paths may only raise the class, never lower it:
 | E1  | A changed path under `packages/agent/src/personality/` and the result so far is `routine`         | `behavior-change`, reason "system prompt or persona source changed" |
 | E2  | Changed paths are `unknown` (pilot) and the result so far is `routine`                            | `behavior-change`, reason "baseline commit unknown"  |
 
-_Interim (tasks.md C11): E2 is not built. Until it is, a routine result with unknown changed paths is refused as `infrastructure`, which is stricter than the row above._
-
 Applied after classification:
 
 - ~~A non-empty baseline `drift` list is reported as its own refusal (`drift`), not as a class (FR-010).~~ Dropped (tasks.md C9). The `drift` refusal reason is never produced.

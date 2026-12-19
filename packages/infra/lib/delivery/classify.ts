@@ -133,13 +133,13 @@ export function classify(input: ClassifyInput): Classification {
     components.has(c),
   );
 
-  // E2 (unknown range) is not built yet: an unknown range cannot rule out a
-  // persona change, so it is refused rather than released as routine.
+  // E2: an unknown range cannot rule out a persona change, so a routine result is released
+  // as a behavior change and needs the owner's golden-set approval, not a refusal.
   if (input.changedPaths === 'unknown') {
     return {
-      class: 'infrastructure',
-      components: [],
-      reasons: ['the commit range is unknown, so a persona change cannot be ruled out'],
+      class: 'behavior-change',
+      components: routineComponents,
+      reasons: ['baseline commit unknown'],
     };
   }
   // E1: escalation only ever raises the class, and it is reached only for a routine result.

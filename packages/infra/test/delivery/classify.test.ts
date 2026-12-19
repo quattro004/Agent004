@@ -164,16 +164,44 @@ describe('classify fails closed (FR-007)', () => {
     expect(response.class).toBe('infrastructure');
   });
 
-  // Rule E2 (unknown commit range) is not built yet. Until it is, an unknown
-  // range cannot rule out a persona change, so it is refused, not released.
-  test('a routine image change with an unknown commit range is not routine', () => {
-    const response = classify({
-      changeSets: { ...noChanges, 'MaxHeight-Agent': fixture('agent-image-only') },
-      changedPaths: 'unknown',
+  // Rule E2: an unknown commit range cannot rule out a persona change, so a routine
+  // result is released as a behavior change, which needs the owner's golden-set comment.
+  describe('E2: an unknown commit range', () => {
+    test('a routine image change is a behavior change with the reason "baseline commit unknown"', () => {
+      const response = classify({
+        changeSets: { ...noChanges, 'MaxHeight-Agent': fixture('agent-image-only') },
+        changedPaths: 'unknown',
+      });
+
+      expect(response).toEqual({
+        class: 'behavior-change',
+        components: ['agent-image'],
+        reasons: ['baseline commit unknown'],
+      });
     });
 
-    expect(response.class).toBe('infrastructure');
-    expect(response.reasons).toHaveLength(1);
+    test('a routine site-only change keeps its component', () => {
+      const response = classify({
+        changeSets: { ...noChanges, 'MaxHeight-Frontend': fixture('frontend-site-only') },
+        changedPaths: 'unknown',
+      });
+
+      expect(response.class).toBe('behavior-change');
+      expect(response.components).toEqual(['site-content']);
+    });
+
+    test('a no-op stays a no-op', () => {
+      expect(classify({ changeSets: noChanges, changedPaths: 'unknown' }).class).toBe('no-op');
+    });
+
+    test('an infrastructure change is never lowered to a behavior change', () => {
+      const response = classify({
+        changeSets: { ...noChanges, 'MaxHeight-Frontend': fixture('frontend-added-resource') },
+        changedPaths: 'unknown',
+      });
+
+      expect(response.class).toBe('infrastructure');
+    });
   });
 });
 

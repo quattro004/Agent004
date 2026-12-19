@@ -126,8 +126,21 @@ describe('delivery CLI: prepare', () => {
     expect(h.out().record.state).toBe('prepared');
   });
 
+  test('a first release (baseline commit unknown) is prepared as a behavior change', () => {
+    const h = harness({ 'in.json': prepareInput({ changedPaths: 'unknown' }) });
+
+    expect(h.run('prepare', '--input', 'in.json')).toBe(0);
+    expect(h.out().record.state).toBe('prepared');
+    expect(h.out().record.classification).toEqual({
+      class: 'behavior-change',
+      components: ['agent-image'],
+      reasons: ['baseline commit unknown'],
+    });
+    expect(validateRecord(h.out().record)).toEqual([]);
+    expect(h.out().latestCandidate).not.toBeNull();
+  });
+
   test.each([
-    ['no-op', { changeSets: noChanges }, 'no-op'],
     [
       'infrastructure',
       { changeSets: { ...noChanges, 'MaxHeight-Frontend': fixture('frontend-added-resource') } },
@@ -217,6 +230,28 @@ describe('delivery CLI: check-release', () => {
     expect(withComment.run('check-release', '--input', 'in.json')).toBe(0);
     expect(withComment.out().record.confirmations).toEqual({ goldenSet: true });
     expect(validateRecord(withComment.out().record)).toEqual([]);
+  });
+
+  test('a first release, prepared with an unknown baseline commit, needs the golden-set comment', () => {
+    const prepared = harness({ 'in.json': prepareInput({ changedPaths: 'unknown' }) });
+    expect(prepared.run('prepare', '--input', 'in.json')).toBe(0);
+    const first = prepared.out().record;
+    const input = (comment: string) =>
+      releaseInput({
+        record: first,
+        approvals: [approval(comment)],
+        latestCandidate: { releaseId: first.releaseId, commit: first.commit },
+        mainHead: first.commit,
+        currentBaseline: first.baseline,
+      });
+
+    const without = harness({ 'in.json': input('lgtm') });
+    const withComment = harness({ 'in.json': input('golden-set reviewed') });
+
+    expect(first.baseline.knownGoodReleaseId).toBeNull();
+    expect(without.run('check-release', '--input', 'in.json')).toBe(1);
+    expect(withComment.run('check-release', '--input', 'in.json')).toBe(0);
+    expect(withComment.out().record.state).toBe('approved');
   });
 
   test('another approver exits non-zero with reason rejected, and the record is rejected', () => {
