@@ -24,7 +24,7 @@ These are owner-only steps. Every AWS step uses temporary credentials in environ
 
 3. **Confirm the OIDC subject format is still the default** (`gh api /repos/quattro004/Agent004/actions/oidc/customization/sub` returns `use_default: true`). If it is not, the role trust in [contracts/delivery-iam.md](./contracts/delivery-iam.md) must change first.
 
-## 2. Supervised pilot (US4)
+## 2. Supervised pilot (FR-016)
 
 1. **Baseline inventory.** Record which commit production is running, or record it as unknown. Resolve drift first: revert the console `MAX_OUTPUT_TOKENS=400` per `docs/tdd-plans/2026-12-06-bedrock-testing.md` row 5.4a, or change the code through a reviewed PR.
 2. **Merge a small routine change** (for example, site copy). Watch `prepare`:
@@ -48,7 +48,7 @@ These are owner-only steps. Every AWS step uses temporary credentials in environ
 | `CONTROL#HALT` present                                                   | Refused as `hard-stop` until dispatched with `confirm_hard_stop` |
 | A behavior change approved without `golden-set reviewed` in the comment | Refused by `release`; nothing executed               |
 
-## 4. Rollback drill (US3, SC-005)
+## 4. Rollback drill (US4, SC-005)
 
 1. After two verified releases, dispatch `action: rollback`, `rollback_to: <first release ID>`.
 2. Approve. Confirm:

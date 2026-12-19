@@ -117,7 +117,7 @@ Input: [`docs/continuous-delivery-plan.md`](../../docs/continuous-delivery-plan.
 
 ## R11. Verification
 
-- **Decision**: A `verify` job after every release and rollback, bounded by the confirmed 15-minute window. It checks:
+- **Decision**: Verification steps inside the `release` job, after every release and rollback, bounded by the confirmed 15-minute window. They are steps rather than a separate job because every job that uses the protected `production` environment needs its own approval. They check:
   1. The runtime status is `READY` and its image URI equals the released digest.
   2. `https://<site>/`, `/privacy` and `/auth/callback` return the released entry document (the asset file names match the release manifest).
   3. The security headers and HTTP→HTTPS redirect are in place.

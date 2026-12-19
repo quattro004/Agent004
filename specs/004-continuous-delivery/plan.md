@@ -154,7 +154,7 @@ packages/frontend/
 2. **Delivery logic (TDD)**: build the classifier, drift check, freshness checks, record, ECR cleanup and sanitizer against recorded fixtures.
 3. **Workflow**: write `release.yml`. Prepare only first, with `production` approval disabled, then add release and verify.
 4. **Verification**: add the deployed Playwright config and the HTTP and runtime checks.
-5. **Pilot (US4)**:
+5. **Pilot (FR-016)**:
    - Take the baseline inventory and resolve drift.
    - Run the first supervised release.
    - Measure _D_ to confirm the cost estimate.
