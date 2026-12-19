@@ -37,7 +37,7 @@ The main technical choice ([research R4](./research.md#r4-identity-github-oidc-e
 - A deployed-site Playwright config in `packages/frontend` covers verification.
 - An owner pilot and negative tests cover what only the live account can show ([quickstart.md](./quickstart.md)).
 
-**Target Platform**: GitHub-hosted `ubuntu-24.04-arm` (prepare: native ARM64 image build) and `ubuntu-latest` (release, verify); AWS `us-west-2`.
+**Target Platform**: GitHub-hosted `ubuntu-24.04-arm` (prepare: native ARM64 image build) and `ubuntu-latest` (release, including verification); AWS `us-west-2`.
 
 **Project Type**: Delivery pipeline added to the existing pnpm monorepo (workflow + infra package code).
 
@@ -118,7 +118,7 @@ specs/004-continuous-delivery/
 
 ```text
 .github/workflows/
-└── release.yml                     # NEW — prepare → approve → release → verify; rollback via dispatch
+└── release.yml                     # NEW — prepare → approve → release (verification steps); rollback via dispatch
 
 packages/infra/
 ├── bin/app.ts                      # unchanged entry point
@@ -139,7 +139,7 @@ packages/infra/
 
 packages/frontend/
 ├── playwright.deployed.config.ts   # NEW — baseURL from env, no dev server
-└── tests/deployed/smoke.spec.ts    # NEW — site loads, no failed assets, signed-out refused
+└── tests/deployed/smoke.spec.ts    # NEW — site loads, no failed assets (R11 check 5)
 ```
 
 **Structure Decision**: The delivery logic lives in `packages/infra`. It already owns the stack definitions the classifier interprets, has Jest and tsx, and AGENTS.md says logic that encodes a decision belongs in a workspace package rather than a root script. The workflow YAML only wires steps. No new workspace package is needed.
@@ -152,7 +152,7 @@ packages/frontend/
    - The owner deploys both by hand with temporary credentials.
    - The owner creates the `production-prepare` and `production` environments.
 2. **Delivery logic (TDD)**: build the classifier, drift check, freshness checks, record, ECR cleanup and sanitizer against recorded fixtures.
-3. **Workflow**: write `release.yml`. Prepare only first, with `production` approval disabled, then add release and verify.
+3. **Workflow**: write `release.yml`. Prepare only first: no `release` job, and the workflow disabled outside pilot steps. Then add the `release` job, which includes the verification steps. The `production` approval gate is never turned off (FR-001).
 4. **Verification**: add the deployed Playwright config and the HTTP and runtime checks.
 5. **Pilot (FR-016)**:
    - Take the baseline inventory and resolve drift.

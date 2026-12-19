@@ -75,7 +75,7 @@ Rendered by `sanitize.ts`. Every field comes from an allowlist; free text from A
 ```
 
 - **Allowed content**: logical IDs such as `Runtime` or `SiteContent`, commit SHAs, release IDs, class names and check names.
-- **Forbidden content** (sanitizer unit tests): 12-digit account IDs, `arn:` strings, email addresses, physical resource IDs, URLs other than github.com compare/run links, and raw CLI output.
+- **Forbidden content** (sanitizer unit tests): the account ID, `arn:` strings, email addresses, physical resource IDs, URLs other than github.com compare/run links, and raw CLI output.
 
 ## Human-check follow-up
 

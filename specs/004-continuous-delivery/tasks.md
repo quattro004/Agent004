@@ -107,7 +107,7 @@
   - An unrecorded digest is never deleted.
   - Nothing to delete yields an empty set.
 - [ ] T020 [US1] GREEN: Implement `packages/infra/lib/delivery/cleanup.ts` until T019 passes.
-- [ ] T021 [P] [US1] RED: `packages/infra/test/delivery/verify.test.ts` (C1), covering R11 checks 1–3 as pure functions. The runtime must be `READY` with an image equal to the released digest. Each of `/`, `/privacy` and `/auth/callback` must reference the release manifest's entry assets. Required security headers and the HTTP→HTTPS redirect must be present. Each mismatch is named.
+- [ ] T021 [P] [US1] RED: `packages/infra/test/delivery/verify.test.ts` (C1), covering R11 checks 1–4 as pure functions. The runtime must be `READY` with an image equal to the released digest. Each of `/`, `/privacy` and `/auth/callback` must reference the release manifest's entry assets. Required security headers and the HTTP→HTTPS redirect must be present. A signed-out runtime response must be an authorization error; a 2xx, or an HTML body with any status, fails. Each mismatch is named.
 - [ ] T022 [US1] GREEN: Implement `packages/infra/lib/delivery/verify.ts` until T021 passes.
 - [ ] T023 [US1] RED: `packages/infra/test/delivery/cli.test.ts`. Each command (`prepare`, `check-release`, `record`, `summary`, `verify`, `cleanup`) reads JSON input files and writes JSON output. A refusal exits non-zero with its reason code from `data-model.md`. An unknown command exits non-zero.
 - [ ] T024 [US1] GREEN: Implement `packages/infra/lib/delivery/cli.ts` as a thin dispatcher over the modules above, until T023 passes.
@@ -126,7 +126,7 @@
   - re-run `pnpm audit --audit-level=moderate` (FR-006);
   - re-check freshness, including the `main`-head check for forward releases (T017);
   - run `aws cloudformation execute-change-set` for each non-empty stack, `MaxHeight-Agent` first, then `MaxHeight-Frontend`, waiting for each. A failure in either marks the release `failed` (`change-set-failed`) and leaves `known-good` unchanged, even if `MaxHeight-Agent` is already live (spec edge case: partial failure);
-  - run the verification steps (T022 and T025, plus the signed-out refusal from T033) bounded at 15 minutes (FR-017);
+  - run the verification steps (T022 and T025, plus the signed-out request wired in T033) bounded at 15 minutes (FR-017);
   - update the record and pointers.
 
   The approval check is US2's T031. Check: the first live run is the pilot (T050).
@@ -145,8 +145,8 @@
 
 - [ ] T030 [P] [US2] RED: `packages/infra/test/delivery/approval.test.ts` (C1). The approver must be the owner login with state `approved` for environment `production`. Another approver, no approval, or a rejection refuses with reason `rejected`.
 - [ ] T031 [US2] GREEN: Implement `packages/infra/lib/delivery/approval.ts` until T030 passes. Wire it as the first step of the `release` job, reading `GET /repos/{owner}/{repo}/actions/runs/{run_id}/approvals`.
-- [ ] T032 [P] [US2] RED: `packages/infra/test/delivery/sanitize.test.ts`. The summary renders only commit SHAs, release IDs, class, component names and check results (research R13). It throws on input containing a 12-digit account ID, an `arn:` string, an email address or a secret-shaped value. The approval request lists the candidate commit, the deployed commit, the commits between them, the components and the class (FR-003).
-- [ ] T033 [US2] GREEN: Implement `packages/infra/lib/delivery/sanitize.ts` until T032 passes. Add the signed-out runtime request to the verification steps; it must be refused with an authorization error, not HTML (R11 check 4).
+- [ ] T032 [P] [US2] RED: `packages/infra/test/delivery/sanitize.test.ts`. The summary renders only commit SHAs, release IDs, class, component names and check results (research R13). It throws on input containing the account ID, an `arn:` string, an email address or a secret-shaped value. The account ID check uses the session's actual account ID. A generic 12-digit check may also be used, but it must not match digits inside a hex string. A RED case must pass a commit SHA that contains a run of 12 decimal digits: about 4% of SHAs do, so a naive `\d{12}` would refuse summaries at random. The approval request lists the candidate commit, the deployed commit, the commits between them, the components and the class (FR-003).
+- [ ] T033 [US2] GREEN: Implement `packages/infra/lib/delivery/sanitize.ts` until T032 passes. Wire the signed-out runtime request into the verification steps, and judge its response with `verify.ts` check 4 (tested in T021).
 - [ ] T034 [US2] Harden `release.yml` per R13:
   - `mask-aws-account-id: true`;
   - CDK and AWS CLI output go to `$RUNNER_TEMP` and on to the release store, never to the log;
@@ -203,7 +203,7 @@
   - `CONTROL#HALT` present → refused with `hard-stop`;
   - present with `confirm_hard_stop=true` → proceeds, and the record holds the confirmation (FR-021);
   - the release-time hard-stop re-check honors a confirmation recorded at preparation, and refuses when the halt appeared after preparation without one;
-  - `record-human-check` writes only `confirmations.humanCheck` for an existing release ID, and rejects an unknown ID.
+  - `record-human-check` writes only `confirmations.humanCheck` for an existing release ID. An unknown ID exits non-zero, which fails the run; it is not a refusal (T050 relies on this).
 - [ ] T045 [US5] GREEN: Implement until T044 passes. Wire the `CONTROL#HALT` `GetItem` into `prepare`, and re-check it in `release`. Add the `record-human-check` dispatch path in `production-prepare` (`contracts/release-workflow.md`). Check: the dispatch in T050 writes the confirmation.
 - [ ] T046 [US5] Pause and resume drill (quickstart, pause/resume). Run `gh workflow disable release.yml`, merge a trivial change and confirm no `release.yml` run. Then run `gh workflow enable release.yml` and dispatch `prepare-latest`. Until T052, run `gh workflow disable release.yml` again afterwards (FR-016 gate).
 
@@ -220,7 +220,7 @@
   - The owner approves, then checks the release by hand. The owner holds the signed-in conversation and dispatches `record-human-check` (T045).
   - Confirm the GitHub deployment record (T028) and the cleanup step (T029).
   - Time approval-to-`verified` against SC-002 (30 minutes), and record it.
-  - Confirm the owner is notified when verification fails, using a deliberately failing verification on a dispatch if no natural failure occurs.
+  - Confirm the owner gets GitHub's failed-run email (the notification path, contracts/release-workflow.md). Do not fail a production verification on purpose. If no natural failure occurs, dispatch `record-human-check` with an unknown release ID. T044 makes that a failed run that touches no production resource. The `verifying → failed` transition itself is covered by T013.
 - [ ] T051 Log audit (SC-004): search every pilot run log and job summary for the account ID, `arn:`, the owner email and secret values; expect 0 hits. Snapshot the allowlist, spend ledger and halt state before and after; they must be unchanged (SC-007).
 - [ ] T052 Record the pilot findings in research:
   - whether a job awaiting approval holds the `max-height-production` concurrency group;
@@ -273,7 +273,7 @@
 
 - **Setup (T001–T003)**: no dependencies.
 - **Foundational (T004–T012)** blocks every story in CI. T011 and T012 are owner steps and need T009.
-- **US1 (T013–T029)** and **US2 (T030–T035)** can be developed in parallel after Foundational. The workflow tasks (T026–T029, T031 wiring, T034) touch the same file, so do them in order.
+- **US1 (T013–T029)** and **US2 (T030–T035)** can be developed in parallel after Foundational. The workflow tasks (T026–T029, T031 wiring, T033 wiring, T034) touch the same file, so do them in order.
 - **US3 (T036–T043)** needs T016 for classification. Drift (T038–T039) is independent.
 - **US5 (T044–T046)**: T044–T045 can come any time after T024, and must land before the pilot, which uses `record-human-check` and the hard-stop check. The pause drill (T046) runs while `release.yml` is still disabled (T026); disable it again after the drill until T052.
 - **Pilot (T047–T052)** needs US1, US2, US3 and T044–T045.
