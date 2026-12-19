@@ -36,6 +36,7 @@ The chosen model (confirmed 2026-12-18), **"prepare on merge, release on approva
 - Q: Proposed numbers? → A: Confirmed: 5 retained releases, 15-minute verification window, ≤ $0.50/month, 30-minute release and rollback targets.
 - Q: Should releases create git tags or GitHub Releases? → A: No. Max Height is a continuously delivered website, not a versioned distributable; GitHub deployment records plus the private release record (FR-018) identify each release by commit and artifact fingerprints. This also keeps the delivery job from needing repository write access.
 - Q: Should old release images be cleaned up, and would retaining fewer than 5 save money? → A: Clean up from the start. Without cleanup, image storage grows with every release and could exceed SC-008 within a year. With cleanup, retaining 3 instead of 5 saves at most about $0.03/month, so retention stays at 5. Cleanup deletes only images the pipeline itself recorded (plan.md § Cost model, research R10).
+- Q: A run waiting for approval probably blocks newer merges from preparing. How should a newer merge supersede a pending candidate? → A: At release time, a forward candidate is refused as superseded unless its commit is still the `main` head. This holds regardless of GitHub's queue behavior and costs at most one wasted approval. Rollbacks are exempt (US1 scenario 5, research R3).
 
 ## User Scenarios & Testing _(mandatory)_
 
@@ -53,7 +54,7 @@ After a pull request merges to `main` and both required checks (`CI` and `Audit`
 2. **Given** a release candidate awaiting approval, **When** the owner approves, **Then** the prepared change is applied exactly as previewed, the live site is verified, and the release is recorded as the new known-good release.
 3. **Given** a merged commit where `CI` or `Audit` failed, **When** the run completes, **Then** no release candidate is prepared and production is untouched.
 4. **Given** a merged commit that changes nothing deployable (for example only CI configuration or documentation), **When** preparation finishes, **Then** it records a no-op and asks for no approval.
-5. **Given** a candidate is awaiting approval, **When** a newer commit is merged and prepared, **Then** the newer candidate supersedes the older one, which can no longer be approved.
+5. **Given** a candidate is awaiting approval, **When** a newer commit is merged, **Then** the older candidate can no longer be released: approving it refuses it as superseded, and the newer commit is prepared next.
 
 ---
 

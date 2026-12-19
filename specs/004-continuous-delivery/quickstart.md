@@ -24,6 +24,8 @@ These are owner-only steps. Every AWS step uses temporary credentials in environ
 
 3. **Confirm the OIDC subject format is still the default** (`gh api /repos/quattro004/Agent004/actions/oidc/customization/sub` returns `use_default: true`). If it is not, the role trust in [contracts/delivery-iam.md](./contracts/delivery-iam.md) must change first.
 
+4. **Keep `release.yml` disabled until the pilot passes** (`gh workflow disable release.yml` as soon as it merges). This is the FR-016 gate: nothing prepares on merge until the owner chooses to. During the pilot, enable it only while running a pilot step, and disable it again afterwards. Leave it enabled once §2 is complete.
+
 ## 2. Supervised pilot (FR-016)
 
 1. **Baseline inventory.** Record which commit production is running, or record it as unknown. Resolve drift first: revert the console `MAX_OUTPUT_TOKENS=400` per `docs/tdd-plans/2026-12-06-bedrock-testing.md` row 5.4a, or change the code through a reviewed PR.
@@ -41,6 +43,8 @@ These are owner-only steps. Every AWS step uses temporary credentials in environ
 | ------------------------------------------------------------------------ | ---------------------------------------------------- |
 | A fork pull request (or a PR from a branch) whose CI passes              | `release.yml` jobs skipped; no credentials requested |
 | A `workflow_dispatch` from a non-`main` branch                          | Environment branch policy blocks the job             |
+| On a throwaway branch, a job with `id-token: write` and **no** environment calls `sts:AssumeRoleWithWebIdentity` for each role | AWS refuses: the token's `sub` is `repo:…:ref:refs/heads/<branch>`, which matches neither trust policy. Delete the branch afterwards |
+| On the same branch, a job naming `production-prepare`                   | GitHub blocks the job before it gets a token (deployment branch policy) |
 | Approval by a non-owner                                                  | Not possible: the owner is the only reviewer; `release` also checks the approver |
 | A candidate with a seeded IAM change, a deletion, a replacement or an unknown property | Refused as `infrastructure` or `unsafe`, with no approval prompt |
 | A drifted runtime setting (console edit)                                 | Refused as `drift`, naming the key                   |
@@ -57,6 +61,8 @@ These are owner-only steps. Every AWS step uses temporary credentials in environ
    - Verification passed.
    - A new rollback record exists.
 3. Confirm the allowlist, the spend ledger and `CONTROL#HALT` are unchanged (SC-007).
+
+A rollback past an infrastructure change deployed by hand is refused as `infrastructure` or `unsafe`, because it would revert that change ([research R10](./research.md#r10-retention-and-rollback)). Roll forward with a fix, or deploy by hand (§6).
 
 ## 5. Pause and resume
 

@@ -21,6 +21,7 @@ One per release attempt: a forward release from a candidate, or a rollback. It i
 | `baseline`           | [ProductionBaseline](#productionbaseline)                | As observed at preparation                                                                                                                                   |
 | `state`              | [state](#releaserecord-states)                           |                                                                                                                                                              |
 | `refusal`            | `{ reason, details[] }` \| null                          | Set when `state = refused`. Reasons: `no-op`, `superseded`, `stale`, `infrastructure`, `unsafe`, `drift`, `hard-stop`, `audit`, `artifacts-missing`, `rollback-target-invalid` |
+| `failureReason`      | `change-set-failed` \| `verification-failed` \| `interrupted` \| null | Set when `state = failed`. `interrupted` means a later run found the record still `releasing` or `verifying` with no live run                     |
 | `approver`           | GitHub login \| null                                     | From the environment approval; must be the owner                                                                                                             |
 | `confirmations`      | `{ goldenSet?: bool, hardStop?: bool, humanCheck?: { result: 'pass' \| 'fail', note? } }` | `goldenSet` is required for behavior change, taken from the owner's approval comment ([release workflow](./contracts/release-workflow.md#jobs)); `hardStop` from the `confirm_hard_stop` input; `humanCheck` is recorded after the pilot, behavior-change releases and rollbacks |
 | `verification`       | `{ result: 'pass' \| 'fail' \| 'timeout', checks[] }` \| null | Each check `{ name, result }`; no raw responses                                                                                                         |
@@ -40,11 +41,13 @@ releasing ──(CloudFormation failure; stack rolled back by CFN)──▶ fail
 releasing ──(stacks complete)──▶ verifying
 verifying ──(all checks pass in 15 min)──▶ verified           (terminal; becomes known-good)
 verifying ──(any check fails or 15 min elapse)──▶ failed      (terminal; owner notified)
+releasing, verifying ──(found by a later run with no live run)──▶ failed (terminal; interrupted)
 ```
 
 - `no-op` candidates are recorded as `refused` with reason `no-op`. Nothing is released, and they never wait for approval.
 - Transitions are validated in `record.ts`. Any transition not shown above is an error, never a silent overwrite.
 - `rejected` is inferred when a later run finds a `prepared` record whose approval job ended as rejected or expired. GitHub provides no hook for it.
+- `interrupted` is inferred the same way: a later run finds a `releasing` or `verifying` record whose run has ended, because it was cancelled or the runner was lost. The next candidate is prepared against live state, not against that record (spec edge case: a run is cancelled mid-release).
 
 ### Classification
 

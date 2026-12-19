@@ -115,6 +115,9 @@
         }
       ]
     },
+    "failureReason": {
+      "oneOf": [{ "type": "null" }, { "enum": ["change-set-failed", "verification-failed", "interrupted"] }]
+    },
     "approver": { "type": ["string", "null"] },
     "confirmations": {
       "type": "object",
@@ -181,6 +184,10 @@
   "allOf": [
     { "if": { "properties": { "kind": { "const": "rollback" } } }, "then": { "required": ["rollbackOf"] } },
     { "if": { "properties": { "state": { "const": "refused" } } }, "then": { "required": ["refusal"] } },
+    {
+      "if": { "properties": { "state": { "const": "failed" } } },
+      "then": { "required": ["failureReason"], "properties": { "failureReason": { "type": "string" } } }
+    },
     {
       "if": { "properties": { "classification": { "properties": { "class": { "const": "behavior-change" } } } } },
       "then": {

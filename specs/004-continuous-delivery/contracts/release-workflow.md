@@ -26,9 +26,13 @@ Pause and resume (FR-021): disable or enable `release.yml` in GitHub (**Actions 
 permissions:
   contents: read
 concurrency:
-  group: max-height-production
+  group: ${{ inputs.action == 'record-human-check' && format('max-height-human-check-{0}', github.run_id) || 'max-height-production' }}
   cancel-in-progress: false
 ```
+
+- Every run that prepares, releases or rolls back shares `max-height-production`.
+- `record-human-check` runs outside it. GitHub keeps only one pending run per group, so a later merge would otherwise cancel the dispatch and lose the confirmation. It touches no production resource, and its write to the record is conditional on the object's ETag, so it needs no serialization.
+- A run waiting for approval probably holds the group, so a newer merge waits behind it. Correctness does not depend on this ([research R3](../research.md#r3-serialization-and-supersession)): `release` refuses a forward candidate that is no longer the `main` head.
 
 Jobs add `id-token: write` only where they assume an AWS role, and `deployments: write` only where they create a deployment record.
 
@@ -37,7 +41,7 @@ Jobs add `id-token: write` only where they assume an AWS role, and `deployments:
 | Job       | Runner             | Environment          | Does                                                                                                                                                                                                                                                       |
 | --------- | ------------------ | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `prepare` | `ubuntu-24.04-arm` | `production-prepare` | 1. Check out `workflow_run.head_sha`, or the rollback target's commit (rollbacks skip the build). 2. Run `pnpm install --frozen-lockfile`. 3. Read the baseline, hard stop and drift. 4. Build the site with `MAX_HEIGHT_DEPLOY=1`. 5. Run `cdk deploy … --method prepare-change-set`. 6. Describe and classify the change sets. 7. Write the record and `latest-candidate`. 8. Write the public summary. |
-| `release` | `ubuntu-latest`    | `production` (owner approval) | Runs only when `prepare` produced a releasable class. 1. Read the approval with `GET /repos/{owner}/{repo}/actions/runs/{run_id}/approvals`; the approver must be the owner, and for a behavior change the approval comment must contain `golden-set reviewed` (FR-011, FR-014). 2. Re-run `pnpm audit --audit-level=moderate`. 3. Re-check the latest candidate, baseline, hard stop and the change sets' existence. 4. Run `aws cloudformation execute-change-set` for each non-empty stack and wait for completion. 5. Run the verification steps from [research R11](../research.md#r11-verification), bounded at 15 minutes. 6. Write the record. On a pass it moves `known-good` and marks the GitHub deployment `success`; otherwise it marks it `failure`. |
+| `release` | `ubuntu-latest`    | `production` (owner approval) | Runs only when `prepare` produced a releasable class. 1. Read the approval with `GET /repos/{owner}/{repo}/actions/runs/{run_id}/approvals`; the approver must be the owner, and for a behavior change the approval comment must contain `golden-set reviewed` (FR-011, FR-014). 2. Re-run `pnpm audit --audit-level=moderate`. 3. Re-check the latest candidate, baseline, hard stop (honoring a `hardStop` confirmation recorded at preparation) and the change sets' existence. For a forward release, also refuse as `superseded` unless the candidate commit is still the `main` head (`GET /repos/{owner}/{repo}/commits/main`); rollbacks skip this check. 4. Run `aws cloudformation execute-change-set` for each non-empty stack, `MaxHeight-Agent` first, then `MaxHeight-Frontend`, waiting for each. If either fails, the release is `failed` with `failureReason: change-set-failed`; `known-good` does not move, even if `MaxHeight-Agent` is already live. 5. Run the verification steps from [research R11](../research.md#r11-verification), bounded at 15 minutes. 6. Write the record. On a pass it moves `known-good` and marks the GitHub deployment `success`; otherwise it marks it `failure`. |
 
 - Verification runs as steps of `release`, not as a separate job. Every job that references a protected environment waits for its own approval, so a separate job would ask the owner twice.
 - `release` also needs `actions: read` to read the approval.
@@ -65,6 +69,7 @@ Rendered by `sanitize.ts`. Every field comes from an allowlist; free text from A
 | Outcome        | awaiting approval \| refused: <reason> \| released \| verified \| failed: <check> |
 
 <For behavior change: "Automated checks cannot see behavior changes. Approve only after the golden-set review (FR-011).">
+<For routine with both agent image and site content: "Frontend and agent are not released atomically. Check for a breaking change between them.">
 <For infrastructure/unsafe: the readable reasons from classification, using logical resource IDs only.>
 <For the pilot, behavior changes and rollbacks: "Hold a short signed-in conversation, then record the result.">
 ```
@@ -74,4 +79,4 @@ Rendered by `sanitize.ts`. Every field comes from an allowlist; free text from A
 
 ## Human-check follow-up
 
-After the owner's signed-in conversation, they dispatch with `action: record-human-check`, `release_id` and `human_check`. That run writes `confirmations.humanCheck` and touches nothing else. It runs in `production-prepare`, which has no approval step.
+After the owner's signed-in conversation, they dispatch with `action: record-human-check`, `release_id` and `human_check`. That run writes `confirmations.humanCheck` and touches nothing else. It runs in `production-prepare`, which has no approval step, and outside the production concurrency group (see Workflow-level settings).

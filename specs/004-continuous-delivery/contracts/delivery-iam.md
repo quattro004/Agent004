@@ -12,8 +12,8 @@
 
 | Role      | Trust: `sub` StringEquals                                          | Used by jobs                                   |
 | --------- | ------------------------------------------------------------------ | ---------------------------------------------- |
-| `prepare` | `repo:quattro004/Agent004:environment:production-prepare`          | prepare, rollback-prepare                       |
-| `release` | `repo:quattro004/Agent004:environment:production`                  | release, verify                                 |
+| `prepare` | `repo:quattro004/Agent004:environment:production-prepare`          | `prepare` (forward and rollback), `record-human-check` |
+| `release` | `repo:quattro004/Agent004:environment:production`                  | `release` (including its verification steps)    |
 
 Both roles also require `aud` = `sts.amazonaws.com`. Each has a maximum session of 1 hour and a permissions boundary that denies all of `iam:*` except `iam:PassRole`, plus `organizations:*`, `account:*` and `sts:AssumeRole`. The boundary is not a substitute for the policies below; it backs them up.
 
@@ -35,6 +35,8 @@ All statements are Region-scoped to `us-west-2` (`aws:RequestedRegion`) unless t
 | Release store                              | `s3:GetObject`, `s3:PutObject`, `s3:ListBucket`                                                  | Release store bucket |
 
 ## `release` permissions
+
+All statements are Region-scoped to `us-west-2` (`aws:RequestedRegion`) unless the action is global.
 
 | Purpose                     | Actions                                                                       | Resource / condition                                                                |
 | --------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
@@ -64,5 +66,6 @@ Trusted by `cloudformation.amazonaws.com` with `aws:SourceAccount` = this accoun
 5. Nothing grants write access to the control table, Cognito, AgentCore Memory, Budgets or the runtime role's policies (FR-020).
 6. `ecr:BatchDeleteImage` is granted only to `release`, only on the bootstrap container-assets repository. No other delete action on any artifact store exists.
 7. The release store blocks public access, enforces TLS and has versioning enabled.
+8. Every statement in the `prepare`, `release` and service-role policies carries `aws:RequestedRegion` = `us-west-2`, except statements whose actions are global. `ecr:GetAuthorizationToken` is the only statement with a `*` resource (constitution P11, quality gate 7).
 
 These are behavioral security properties of a file we author. A wrong grant is a human mistake the build would not catch, so these are proper tests, not guard tests.

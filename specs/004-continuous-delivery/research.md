@@ -25,9 +25,10 @@ Input: [`docs/continuous-delivery-plan.md`](../../docs/continuous-delivery-plan.
 
 ## R3. Serialization and supersession
 
-- **Decision**: Every job that reads or changes production (prepare, release, verify, rollback) shares one concurrency group, `max-height-production`, with `cancel-in-progress: false`. Correctness does **not** depend on GitHub's queue behavior. Each prepare writes a _latest candidate_ pointer to the private release store. A release refuses, as _superseded_, any candidate that is not the latest. It also refuses as _stale_ if the production baseline differs from the one recorded at preparation.
-- **Rationale**: GitHub keeps at most one pending run per group and replaces it with the newest (verified, GitHub Docs _Control the concurrency of workflows and jobs_). That gives coalescing for free but does not guarantee the job awaiting approval is the newest. The pointer and baseline checks make FR-004 and FR-005 hold regardless. CloudFormation also refuses to create a change set while the stack is updating, so prepare must not overlap a release.
-- **Pilot**: Observe whether a job waiting for environment approval holds the concurrency group. If it does, a newer merge waits until the owner approves or rejects the older candidate; the quickstart tells the owner to reject superseded candidates.
+- **Decision**: Every job that reads or changes production (prepare and release, forward or rollback) shares one concurrency group, `max-height-production`, with `cancel-in-progress: false`. `record-human-check` runs outside it (contract § Workflow-level settings). Correctness does **not** depend on GitHub's queue behavior. Each prepare writes a _latest candidate_ pointer to the private release store. A release refuses, as _superseded_, any candidate that is not the latest. A forward release is also refused as _superseded_ unless its commit is still the `main` head when it is approved. It is refused as _stale_ if the production baseline differs from the one recorded at preparation.
+- **Rationale**: GitHub keeps at most one pending run per group and replaces it with the newest (verified, GitHub Docs _Control the concurrency of workflows and jobs_). That gives coalescing for free but does not guarantee the job awaiting approval is the newest. A run waiting for approval probably holds the group, so a newer merge cannot even prepare until the older run ends; the `latest-candidate` pointer alone would not catch that. The `main`-head check does (decided 2026-12-18, `/speckit.analyze` finding C1). Approving a stale candidate refuses it, the run ends, and the newer pending run prepares everything since the deployed baseline. The cost is at most one wasted approval. If the newest `main` commit then fails CI, nothing releases until the next green commit, which is the intended outcome. Rollbacks skip the `main`-head check, because their commit is old by design. CloudFormation also refuses to create a change set while the stack is updating, so prepare must not overlap a release.
+- **Alternative rejected**: job-level concurrency on `prepare` only. It relies on unverified GitHub behavior for jobs waiting on an environment, and lets a prepare's `CreateChangeSet` collide with a release in progress.
+- **Pilot**: Observe whether a job waiting for environment approval holds the concurrency group. Either way, the `main`-head check keeps FR-005 true; the observation only tells the owner whether to expect the one wasted approval.
 
 ## R4. Identity: GitHub OIDC, environment-scoped trust, no CDK bootstrap roles
 
@@ -59,7 +60,7 @@ Input: [`docs/continuous-delivery-plan.md`](../../docs/continuous-delivery-plan.
 
 - **Decision**: The `prepare` job:
   1. Installs with `pnpm install --frozen-lockfile`.
-  2. Reads the five public `VITE_*` values from the deployed Agent and Cognito stack outputs.
+  2. Reads the five public `VITE_*` values from the deployed Agent and Cognito stack outputs into a file under `$RUNNER_TEMP`. It registers each value with `::add-mask::` before exporting it through `$GITHUB_ENV`, and never echoes it. One value is the runtime ARN, which FR-015 keeps out of public logs even though the deployed bundle serves it. Stack outputs are not secrets, so GitHub does not mask them automatically.
   3. Builds the frontend with `MAX_HEIGHT_DEPLOY=1`.
   4. Runs `cdk deploy MaxHeight-Agent MaxHeight-Frontend --exclusively --method prepare-change-set --change-set-name md-release-<id> --role-arn <stack role> -c publishSite=true` plus the three required contexts. CDK builds the ARM64 image and publishes assets to the bootstrap repository and bucket.
 
@@ -107,6 +108,7 @@ Input: [`docs/continuous-delivery-plan.md`](../../docs/continuous-delivery-plan.
 ## R10. Retention and rollback
 
 - **Decision**: Rollback is a `workflow_dispatch` input naming a release ID. It must be one of the last 5 known-good releases (confirmed default). It re-runs the same prepare/approve/release path against that release's **archived** cloud assembly via `cdk deploy --app <archived assembly>`. Assets already exist, so nothing is rebuilt. A missing image or site archive fails explicitly (FR-019).
+- **Rollback is classified like any candidate.** If an infrastructure change was deployed by hand after the target release, the rollback's change set would revert it. It then classifies as `infrastructure` or `unsafe` and is refused. FR-019's "any retained known-good release" therefore means any one still reachable without an infrastructure change. Across that boundary, the owner rolls forward with a fix or deploys by hand. The refusal summary says so.
 - **Artifact deletion (confirmed by the owner 2026-12-18)**: A bounded ECR cleanup is part of this feature. Without it, storage grows with every release and the cost model's upper bound breaches SC-008 within a year ([plan.md § Cost model](./plan.md#cost-model)). Keeping 3 instead of 5 would save at most about $0.03/month once cleanup exists, so retention stays at 5.
   - **When**: After a release or rollback is verified, as the last steps of the `release` job (`packages/infra/lib/delivery/cleanup.ts`).
   - **Keep set**: `known-good.current`, every ID in `known-good.history`, the `latest-candidate`, and the digest the deployed `MaxHeight-Agent` template references.
@@ -137,7 +139,7 @@ Input: [`docs/continuous-delivery-plan.md`](../../docs/continuous-delivery-plan.
 
 - **Decision**:
   - `configure-aws-credentials` runs with `mask-aws-account-id: true`.
-  - Role ARNs and context values are environment secrets, so they are masked.
+  - Role ARNs and context values are environment secrets, so they are masked. Values read from AWS at run time (the `VITE_*` stack outputs) are masked with `::add-mask::` before use (R6).
   - CDK and AWS CLI output is written to files under `$RUNNER_TEMP`, uploaded to the release store, and never echoed.
   - The job summary is produced by a sanitizer in `packages/infra/lib/delivery/` that emits only commit SHAs, release IDs, class, component names and check results.
   - No `actions/upload-artifact`.
