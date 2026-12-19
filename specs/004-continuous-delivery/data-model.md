@@ -20,7 +20,7 @@ One per release attempt: a forward release from a candidate, or a rollback. It i
 | `artifacts`          | [ArtifactSet](#artifactset)                               | Set at preparation, immutable                                                                                                                                |
 | `baseline`           | [ProductionBaseline](#productionbaseline)                | As observed at preparation                                                                                                                                   |
 | `state`              | [state](#releaserecord-states)                           |                                                                                                                                                              |
-| `refusal`            | `{ reason, details[] }` \| null                          | Set when `state = refused`. Reasons: `no-op`, `superseded`, `stale`, `infrastructure`, `unsafe`, `drift`, `hard-stop`, `audit`, `artifacts-missing`, `rollback-target-invalid` |
+| `refusal`            | `{ reason, details[] }` \| null                          | Set when `state = refused`. Reasons: `no-op`, `superseded`, `stale`, `infrastructure`, `unsafe`, `drift` (never produced: C9), `hard-stop` (deferred: C10), `audit`, `artifacts-missing`, `rollback-target-invalid` |
 | `failureReason`      | `change-set-failed` \| `verification-failed` \| `interrupted` \| null | Set when `state = failed`. `interrupted` means a later run found the record still `releasing` or `verifying` with no live run                     |
 | `approver`           | GitHub login \| null                                     | From the environment approval; must be the owner                                                                                                             |
 | `confirmations`      | `{ goldenSet?: bool, hardStop?: bool, humanCheck?: { result: 'pass' \| 'fail', note? } }` | `goldenSet` is required for behavior change, taken from the owner's approval comment ([release workflow](./contracts/release-workflow.md#jobs)); `hardStop` from the `confirm_hard_stop` input; `humanCheck` is recorded after the pilot, behavior-change releases and rollbacks |
@@ -32,7 +32,7 @@ One per release attempt: a forward release from a candidate, or a rollback. It i
 
 ```text
 prepared ──(newer candidate prepared)──▶ superseded           (terminal)
-prepared ──(classification/drift/hard-stop refusal)──▶ refused (terminal)
+prepared ──(classification/hard-stop refusal; hard-stop deferred, tasks.md C10)──▶ refused (terminal)
 prepared ──(owner rejects or 30-day expiry)──▶ rejected       (terminal)
 prepared ──(approved)──▶ approved
 approved ──(freshness, audit, hard-stop re-check fails)──▶ refused  (terminal)
@@ -40,10 +40,11 @@ approved ──(change sets executing)──▶ releasing
 releasing ──(CloudFormation failure; stack rolled back by CFN)──▶ failed (terminal)
 releasing ──(stacks complete)──▶ verifying
 verifying ──(all checks pass in 15 min)──▶ verified           (terminal; becomes known-good)
-verifying ──(any check fails or 15 min elapse)──▶ failed      (terminal; owner notified)
-releasing, verifying ──(found by a later run with no live run)──▶ failed (terminal; interrupted)
+verifying ──(a check fails, or the 15-minute deadline passes: result `timeout`)──▶ failed      (terminal; owner notified)
+releasing, verifying ──(found by a later run, or settled by the run's own final step, with no live run)──▶ failed (terminal; interrupted, or verification-failed with a `timeout` verification)
 ```
 
+- `verified` requires `verification.result = pass`; `transition` rejects it otherwise. A transition cannot change `classification`, `artifacts`, `commit`, `kind`, `releaseId`, `rollbackOf` or `baseline`.
 - `no-op` candidates are recorded as `refused` with reason `no-op`. Nothing is released, and they never wait for approval.
 - Transitions are validated in `record.ts`. Any transition not shown above is an error, never a silent overwrite.
 - `rejected` is inferred when a later run finds a `prepared` record whose approval job ended as rejected or expired. GitHub provides no hook for it.
@@ -81,8 +82,8 @@ What production looked like when a candidate was prepared. A release must find t
 | `stackStatus`                 | Per stack; must be `*_COMPLETE` (not `*_IN_PROGRESS`, not `*_FAILED`) |
 | `deployedTemplateSha256`      | Per stack, from `get-template` |
 | `runtimeEnvironment`          | Keys → values from `GetAgentRuntime`; compared, then reduced to key names + match flag before storing (values like `MODEL_ID` are not secret, but the record stores only what drift needs) |
-| `drift`                       | List of keys whose live value differs from the template (FR-010); non-empty ⇒ refused |
-| `hardStopActive`              | Whether `CONTROL#HALT` exists |
+| `drift`                       | **Unused (tasks.md C9): always `[]`.** Originally the keys whose live value differed from the template (FR-010) |
+| `hardStopActive`              | Whether `CONTROL#HALT` exists. **Deferred (C10): always `false` for now.** |
 
 ### Pointers
 

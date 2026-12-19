@@ -47,6 +47,7 @@ Input: [`docs/continuous-delivery-plan.md`](../../docs/continuous-delivery-plan.
   - Granting CI the deploy role. Rejected: administrator-equivalent.
   - Skipping CDK and calling CloudFormation directly with `cdk-assets`. Rejected: duplicates what `cdk deploy --method prepare-change-set` already does.
 - **Pilot**: Confirm the synthesizer switch produces no resource changes for either stack, only how the CLI deploys. It must be shipped by the owner's manual deploy first, under constitution P11 review.
+- **OIDC subject template (T003, 2026-12-18)**: `gh api /repos/quattro004/Agent004/actions/oidc/customization/sub` returned `{"use_default":true,"use_immutable_subject":false,"sub_claim_prefix":"repo:quattro004/Agent004"}`. The template is the default, so a job that names an environment gets `sub` = `repo:quattro004/Agent004:environment:<env>`, which is what [delivery-iam.md](./contracts/delivery-iam.md) assumes. The owner re-checks it at setup (quickstart §1 step 3).
 
 ## R5. Narrow CloudFormation service roles
 
@@ -66,7 +67,10 @@ Input: [`docs/continuous-delivery-plan.md`](../../docs/continuous-delivery-plan.
 
   It then archives the synthesized Agent and Frontend templates, asset manifests and the recorded image digest to the private release store.
 - **Runner**: `ubuntu-24.04-arm`, GitHub's standard hosted Arm64 Linux runner, free for public repositories. It builds the ARM64 image natively, without QEMU. It satisfies FR-022's "standard runners"; larger runners are not used.
-- **Prepare-role rights this implies**: with `CliCredentialsStackSynthesizer` the caller publishes assets, so `prepare` needs push rights to the bootstrap ECR repository and put rights to the bootstrap bucket, scoped to those two ARNs. It also needs whatever bootstrap-version read the synthesizer still emits (pilot: inspect the synthesized template).
+- **Prepare-role rights this implies**: with `CliCredentialsStackSynthesizer` the caller publishes assets, so `prepare` needs push rights to the bootstrap ECR repository and put rights to the bootstrap bucket. It also needs whatever bootstrap-version read the synthesizer still emits (pilot: inspect the synthesized template).
+- **Asset isolation (security review S1)**: `prepare` has no reviewer, and the bootstrap bucket and repository are shared by every stack in the account. The two released stacks therefore use `new CliCredentialsStackSynthesizer({ bucketPrefix: 'md-release/', dockerTagPrefix: 'md-release-' })` (both props exist in aws-cdk-lib 2.278.0; the `app.test.ts` asset-manifest test pins that every file key and image tag carries them). `prepare` gets `s3:PutObject` and `GetObject` only on `<bucket>/md-release/*`; `ListBucket` stays bucket-wide because the publisher's "does it exist" probe would otherwise get 403 instead of 404 (key names only are exposed). The consequence: **the first release re-uploads the assets under the new prefix** (the owner's foundation deploy does this, quickstart §1).
+  - **ECR cannot be scoped the same way.** The Service Authorization Reference for Amazon ECR documents no condition key on the pushed tag for `PutImage` or the layer-upload actions (only `aws:RequestTag`, `aws:ResourceTag`, `aws:TagKeys`, `ecr:AccountSetting`, `ecr:ResourceTag/${TagKey}`), so none is used rather than inventing one. Residual risk: `prepare` can push any image to the bootstrap repository. Mitigations: the bootstrap repository is created with immutable tags (CLI 2.1149.0 template; the owner verifies it, quickstart §1), the released runtime is pinned by digest in an owner-approved record and re-verified live, and cleanup deletes only `md-release-*` images in validated records. Recorded as an accepted residual risk in [contracts/delivery-iam.md](./contracts/delivery-iam.md).
+- **Release store writes (security review S2)**: `prepare` may write only `releases/*` and `pointers/latest-candidate.json`; only `release` may write `pointers/known-good.json`. Both roles read the whole store. So a compromised `prepare` cannot forge a known-good pointer, and a hostile record is still validated in full (every field, every digest anchored to `^sha256:[0-9a-f]{64}$`) before anything reads it.
 - **Rationale**: No competing image pipeline; CDK's existing build guards (`assertPublishable`, deploy marker) stay in force. `--method prepare-change-set` and `--exclusively` exist in the pinned CLI 2.1149.0 (verified, `cdk deploy --help`).
 - **Context values in CI**: The app requires `budgetAlertEmail`, `cognitoDomainPrefix` and `googleClientId` to synthesize at all (`max-height-app.ts`). They are stored as `production-prepare` environment secrets or variables, so GitHub masks them in logs.
 - **Alternatives**: Building the image on an x64 runner with QEMU (slow); a separate ECR push (two sources of truth).
@@ -92,10 +96,10 @@ Input: [`docs/continuous-delivery-plan.md`](../../docs/continuous-delivery-plan.
 
 - **Decision**:
   - _Production baseline_: the latest release record (if any) plus live state read during preparation. Live state means the stack status, a template fingerprint per stack (`get-template`, then a SHA-256 hash of the text) and the runtime's environment variables (`get-agent-runtime`).
-  - _Drift_: any runtime environment variable whose live value differs from the synthesized template's literal value. Token-valued entries resolved from other stacks are compared after resolution from stack outputs. Drift refuses the release and names each key (FR-010).
+  - _Drift_: **dropped by owner decision 2026-12-18 (tasks.md C9).** The owner expects console edits to be overwritten by a release, so nothing compares live runtime values with the template, and the record's `drift` list stays empty. The `get-agent-runtime` read remains only for verification check 1.
   - At release time, the template fingerprints are re-read. If either differs from the prepared baseline, the release is refused as stale.
 - **Rationale**: A deploy with an unchanged template leaves console edits alone (`docs/tdd-plans/2026-12-06-bedrock-testing.md` row 5.11). A release that updates the runtime is expected to reapply the coded values, silently undoing the 2026-12-06 `MAX_OUTPUT_TOKENS=400` edit. Refusing on drift makes the owner reconcile it on purpose. CloudFormation drift detection was not relied on: its support for this resource type was not verified, and a direct comparison of the values that matter is simpler.
-- **Pilot**: The first preparation is expected to report `MAX_OUTPUT_TOKENS` drift unless it was reverted under row 5.4a.
+- **Pilot**: ~~The first preparation is expected to report `MAX_OUTPUT_TOKENS` drift unless it was reverted under row 5.4a.~~ Superseded by C9: the pilot's first release that updates the runtime is expected to overwrite the console `MAX_OUTPUT_TOKENS=400`, and the owner accepts that.
 
 ## R9. Release store
 
@@ -112,7 +116,7 @@ Input: [`docs/continuous-delivery-plan.md`](../../docs/continuous-delivery-plan.
 - **Artifact deletion (confirmed by the owner 2026-12-18)**: A bounded ECR cleanup is part of this feature. Without it, storage grows with every release and the cost model's upper bound breaches SC-008 within a year ([plan.md § Cost model](./plan.md#cost-model)). Keeping 3 instead of 5 would save at most about $0.03/month once cleanup exists, so retention stays at 5.
   - **When**: After a release or rollback is verified, as the last steps of the `release` job (`packages/infra/lib/delivery/cleanup.ts`).
   - **Keep set**: `known-good.current`, every ID in `known-good.history`, the `latest-candidate`, and the digest the deployed `MaxHeight-Agent` template references.
-  - **Delete set**: only digests that appear in one of **our** release records and are not in the keep set. Images the pipeline never recorded are never deleted: those from manual deploys, from before the pilot, or from any other CDK app sharing the account-wide bootstrap repository.
+  - **Delete set**: only digests that appear in one of **our** release records and are not in the keep set. Images the pipeline never recorded are never deleted: those from manual deploys, from before the pilot, or from any other CDK app sharing the account-wide bootstrap repository. Every stored record is validated in full first, every digest must match `^sha256:[0-9a-f]{64}$`, digests of `approved`, `releasing` and `verifying` records are also kept, the request is sent as `--cli-input-json` (never an expanded word list), and an image with any tag outside `md-release-*` is skipped.
   - **On failure**: Cleanup failing fails the run visibly. The release stays `verified`, because production is already correct.
   - **Not in scope**: S3 site archives, which cost about $0.02/month at month 12 and share the bootstrap bucket with every stack's file assets. Not `cdk gc` either: it keeps only assets the currently deployed templates reference, so it would delete rollback targets.
 - **Pilot**: Rollback drill (quickstart scenario 6).
@@ -127,6 +131,8 @@ Input: [`docs/continuous-delivery-plan.md`](../../docs/continuous-delivery-plan.
   5. A headless-browser load of the site shows no failed asset request or startup error.
 
   It uses the existing `@playwright/test` dependency through a separate `playwright.deployed.config.ts`, leaving the local-dev suite alone. It makes no spend-bearing call (FR-017).
+- **The 15-minute budget (security/code review R3)**: the verify step has `timeout-minutes: 15` and nothing else counts against it. The browser is installed in an earlier step, before any production change. The poll starts no new round after 480 s; one round is bounded by `curl --max-time 20` and `aws --cli-read-timeout 20` (at most 2 attempts), about 200 s worst case; the smoke test runs under `timeout 120`. Total worst case is about 800 s. A deadline records `verification.result = timeout`; a failed check records `fail`. A final `always()` step settles a record left `verifying` (as `failed`, `verification-failed`, `timeout`) or `releasing` (as `interrupted`) if the step was cut off, best effort while the role's credentials are valid.
+- **AWS CLI floor (review R9)**: the release store's conditional writes use `s3api put-object --if-match`, which needs AWS CLI v2 2.22.5 or later (`--if-none-match` arrived in 2.17.34). Both jobs print `aws --version` and fail at the start with a clear message if it is older (`lib/delivery/aws-cli-version.ts`, `release-lib.sh: require_aws_cli`).
 - **Human check**: For the pilot, behavior-change releases and rollbacks, the release summary prompts the owner to hold a short signed-in conversation and record the result in the release record via a follow-up dispatch input.
 - **Alternatives**: An automated signed-in conversation, rejected by the owner (spec Clarifications).
 
@@ -147,7 +153,13 @@ Input: [`docs/continuous-delivery-plan.md`](../../docs/continuous-delivery-plan.
 
 ## R14. New dependencies
 
-- **Decision**: One new GitHub Action, `aws-actions/configure-aws-credentials`, pinned to a full SHA and reviewed under P6 (maintained by AWS, Apache-2.0). No new npm packages: AWS calls use the AWS CLI preinstalled on GitHub runners, and the classifier and sanitizer read its JSON output. Playwright and tsx are already dev dependencies.
+- **Decision**: One new GitHub Action, `aws-actions/configure-aws-credentials`, pinned to a full SHA and reviewed under P6 (maintained by AWS, MIT). No new npm packages: AWS calls use the AWS CLI preinstalled on GitHub runners, and the classifier and sanitizer read its JSON output. Playwright and tsx are already dev dependencies.
+- **P6 review (T002, 2026-12-18, read with `gh api`)**:
+  - **Maintainer**: the `aws-actions` GitHub organization (AWS). The repository is not archived and was last pushed 2026-12-15.
+  - **License**: MIT (`spdx_id: MIT`). The earlier "Apache-2.0" in this entry was wrong, and is corrected above (tasks.md deviation C4).
+  - **Latest stable release**: `v6.3.3`, published 2026-12-15, `prerelease: false`. It runs on `node24`, and its `action.yml` has the `mask-aws-account-id`, `role-to-assume`, `role-session-name` and `aws-region` inputs the workflow uses.
+  - **Pinned commit**: `789683517d297d8e6dae7a179e3ab5483a61a739`. `refs/tags/v6.3.3` is a lightweight tag that points straight at this commit, whose message is `chore(main): release 6.3.3 (#2063)` and whose signature GitHub reports as verified.
+  - **Keeping it current**: `packages/infra/test/workflow-pins.test.ts` enforces the 40-character pin, and Dependabot's `github-actions` entry proposes newer SHAs. No new guard.
 - **Deferred**: Pinning the agent Dockerfile base image by digest. A rollback reuses the archived image, so reproducible rebuilds are not needed for this feature.
 
 ## R15. Constitution P11 wording

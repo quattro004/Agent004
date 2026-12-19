@@ -26,13 +26,15 @@ All statements are Region-scoped to `us-west-2` (`aws:RequestedRegion`) unless t
 | Read stacks and outputs (baseline, `VITE_*`) | `cloudformation:DescribeStacks`, `GetTemplate`, `DescribeChangeSet`, `ListChangeSets`, `DescribeStackEvents` | The Agent, Frontend, Cognito and Data stack ARNs |
 | Stage change sets                          | `cloudformation:CreateChangeSet`                                                                | Agent and Frontend stack ARNs; `cloudformation:RoleArn` StringEquals that stack's service role; `cloudformation:ChangeSetName` StringLike `md-release-*` |
 | Clean up own change sets                   | `cloudformation:DeleteChangeSet`                                                                | Same stacks; `cloudformation:ChangeSetName` StringLike `md-release-*` |
-| Pass the narrow service roles              | `iam:PassRole`                                                                                  | The two service-role ARNs only; `iam:PassedToService` = `cloudformation.amazonaws.com`                            |
-| Publish assets                             | `ecr:GetAuthorizationToken` (`*`, required by the API); `ecr:BatchCheckLayerAvailability`, `InitiateLayerUpload`, `UploadLayerPart`, `CompleteLayerUpload`, `PutImage`, `BatchGetImage`, `DescribeImages` | The bootstrap container-assets repository ARN |
-| Publish assets                             | `s3:PutObject`, `s3:GetObject`, `s3:ListBucket`, `s3:GetBucketLocation`                         | The bootstrap file-assets bucket |
+| Pass the narrow service roles              | `iam:PassRole`                                                                                  | The two service-role ARNs only (exact patterns and the accepted exception: see "Accepted exception" below); `iam:PassedToService` = `cloudformation.amazonaws.com` |
+| Publish assets (image)                     | `ecr:GetAuthorizationToken` (`*`, required by the API); `ecr:BatchCheckLayerAvailability`, `InitiateLayerUpload`, `UploadLayerPart`, `CompleteLayerUpload`, `PutImage`, `BatchGetImage`, `DescribeImages` | The bootstrap container-assets repository ARN. **No tag condition is possible: see "Residual risk (S1)" below.** |
+| Publish assets (site bundle)               | `s3:PutObject`, `s3:GetObject`                                                                  | `<bootstrap file-assets bucket>/md-release/*` only (S1) |
+| Publish assets (existence check)           | `s3:ListBucket`, `s3:GetBucketLocation`                                                         | The bootstrap file-assets bucket (a bucket-level action cannot be scoped to a key prefix without breaking the CDK publisher's "does it exist" check, which would see 403 instead of 404; it exposes key names only) |
 | Drift and hard-stop reads                  | `bedrock-agentcore:GetAgentRuntime`                                                              | The runtime ARN |
 | CDK bootstrap version check                | `ssm:GetParameter`                                                                               | `/cdk-bootstrap/hnb659fds/version` only |
 | Drift and hard-stop reads                  | `dynamodb:GetItem`                                                                               | Control table; `dynamodb:LeadingKeys` = `CONTROL#HALT` |
-| Release store                              | `s3:GetObject`, `s3:PutObject`, `s3:ListBucket`                                                  | Release store bucket |
+| Release store (write)                      | `s3:PutObject`                                                                                   | `releases/*` and `pointers/latest-candidate.json` only (S2). **Never `pointers/known-good.json`.** |
+| Release store (read)                       | `s3:GetObject`, `s3:ListBucket`                                                                  | Release store bucket |
 
 ## `release` permissions
 
@@ -43,10 +45,34 @@ All statements are Region-scoped to `us-west-2` (`aws:RequestedRegion`) unless t
 | Execute staged change sets  | `cloudformation:ExecuteChangeSet`                                              | Agent and Frontend stack ARNs; `cloudformation:ChangeSetName` StringLike `md-release-*` |
 | Observe                     | `cloudformation:DescribeStacks`, `GetTemplate`, `DescribeChangeSet`, `DescribeStackEvents` | Agent and Frontend stack ARNs                                                      |
 | Re-check and verify         | `bedrock-agentcore:GetAgentRuntime`, `dynamodb:GetItem` (as above)             | As above                                                                            |
-| Release store               | `s3:GetObject`, `s3:PutObject`, `s3:ListBucket`                                 | Release store bucket                                                                |
+| Release store (write)       | `s3:PutObject`                                                                  | `releases/*` and `pointers/known-good.json` only (S2). It is the only role that can move the known-good pointer. |
+| Release store (read)        | `s3:GetObject`, `s3:ListBucket`                                                 | Release store bucket                                                                |
 | ECR cleanup (research R10)  | `ecr:DescribeImages`, `ecr:BatchDeleteImage`                                    | The bootstrap container-assets repository ARN only                                  |
 
 `release` has no `CreateChangeSet` and no `iam:PassRole`. It can only execute what `prepare` staged under a narrow service role ([research R4](../research.md#r4-identity-github-oidc-environment-scoped-trust-no-cdk-bootstrap-roles)).
+
+## Release asset prefix (S1)
+
+`prepare` has no reviewer, and it writes into the bootstrap assets bucket and repository that every stack shares. So the two released stacks (`MaxHeight-Agent`, `MaxHeight-Frontend`) use a `CliCredentialsStackSynthesizer` with `bucketPrefix: 'md-release/'` and `dockerTagPrefix: 'md-release-'`, and `prepare` may write only under that key prefix. A compromised `prepare` therefore cannot overwrite an asset that another stack's owner-run deploy uses.
+
+`ecr:PutImage` and the layer-upload actions have no documented condition key for the image tag (the Service Authorization Reference for Amazon ECR lists only `aws:RequestTag`, `aws:ResourceTag`, `aws:TagKeys`, `ecr:AccountSetting` and `ecr:ResourceTag/${TagKey}`, none of which constrain the tag being pushed). A condition on one would be invented, so none is used.
+
+### Residual risk (S1, ECR)
+
+`prepare` can push any image to the whole bootstrap repository, not only to `md-release-*` tags. Mitigation is outside IAM:
+
+- The bootstrap template (CDK CLI 2.1149.0) creates the repository with `ImageTagMutability: IMMUTABLE`, so an existing tag cannot be overwritten. The owner must verify this once: `aws ecr describe-repositories --repository-names cdk-hnb659fds-container-assets-<account>-us-west-2 --query 'repositories[0].imageTagMutability'` must print `IMMUTABLE` (quickstart step 1). If it prints `MUTABLE`, re-bootstrap with a current CLI before the pilot.
+- A new, unrecognized tag can still be added, but nothing deploys an image by a tag it was not told about: the released runtime is pinned by the asset hash in the template `prepare` stages, and `release` verifies the live runtime image against the digest in the owner-approved record.
+- Cleanup deletes only images whose every tag starts with `md-release-` and whose digest is in a validated record.
+
+## Accepted exception to property 2 (R5)
+
+Property 2 asks for explicit role ARNs. The agent runtime and its execution role get CDK-generated physical names, so an exact ARN cannot be written without a cross-stack reference (which would couple `MaxHeight-Delivery` to `MaxHeight-Agent` and block replacing either) or a fixed name (which would replace an existing production role). The narrowest patterns CDK's naming allows are used, and a test pins them exactly, so any widening fails the build:
+
+- Runtime: `runtime/MaxHeightAgent-??????????` (the 10-character suffix AgentCore appends to the runtime name).
+- Execution role: `role/MaxHeight-Agent-ExecutionRole605A040B-*` (the stack's logical ID plus CloudFormation's random suffix). `app.test.ts` pins that logical ID, so a rename of the construct fails there rather than silently breaking `PassRole`.
+
+Neither pattern has a bare `*` as a whole resource. Re-check both against the real deployed names in the pilot (tasks.md T049).
 
 ## CloudFormation service roles
 
@@ -60,12 +86,13 @@ Trusted by `cloudformation.amazonaws.com` with `aws:SourceAccount` = this accoun
 ## Required properties (stack tests)
 
 1. Each role's trust names exactly one environment subject, the `aud` condition, and no wildcard in `sub`.
-2. No policy in the stack grants `iam:` actions other than `iam:PassRole`, and every `PassRole` names explicit role ARNs.
+2. No policy in the stack grants `iam:` actions other than `iam:PassRole`, and every `PassRole` names explicit role ARNs (the two CDK-generated runtime ARNs are the accepted pattern exception above, pinned exactly by a test; no `PassRole` resource is a bare `*`).
 3. No statement grants `sts:AssumeRole` on any `cdk-*` bootstrap role, and no role can pass the bootstrap `cfn-exec-role`.
 4. `CreateChangeSet` always carries the `cloudformation:RoleArn` condition, and `ExecuteChangeSet` always carries the `ChangeSetName` condition.
 5. Nothing grants write access to the control table, Cognito, AgentCore Memory, Budgets or the runtime role's policies (FR-020).
 6. `ecr:BatchDeleteImage` is granted only to `release`, only on the bootstrap container-assets repository. No other delete action on any artifact store exists.
 7. The release store blocks public access, enforces TLS and has versioning enabled.
 8. Every statement in the `prepare`, `release` and service-role policies carries `aws:RequestedRegion` = `us-west-2`, except statements whose actions are global. `ecr:GetAuthorizationToken` is the only statement with a `*` resource (constitution P11, quality gate 7).
+9. `prepare` can write the bootstrap bucket only under `md-release/`, and the release store only under `releases/*` and `pointers/latest-candidate.json`. Only `release` can write `pointers/known-good.json`. The `release` role has no `CreateChangeSet` and no `iam:PassRole`, and neither role has a wildcard `sts:` action.
 
 These are behavioral security properties of a file we author. A wrong grant is a human mistake the build would not catch, so these are proper tests, not guard tests.

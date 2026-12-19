@@ -1,0 +1,47 @@
+{
+  "_provisional": "Hand-written from the documented DescribeChangeSet shape. T048 replaces it with a captured, sanitized change set.",
+  "StackName": "MaxHeight-Agent",
+  "ChangeSetName": "md-release-20261218T101500Z-abc1234",
+  "Status": "CREATE_COMPLETE",
+  "ExecutionStatus": "AVAILABLE",
+  "Changes": [
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Modify",
+        "LogicalResourceId": "Runtime",
+        "ResourceType": "AWS::BedrockAgentCore::Runtime",
+        "Replacement": "False",
+        "Scope": ["Properties"],
+        "Details": [
+          {
+            "Target": {
+              "Attribute": "Properties",
+              "Name": "AgentRuntimeArtifact",
+              "RequiresRecreation": "Never",
+              "Path": "/Properties/AgentRuntimeArtifact/ContainerConfiguration/ContainerUri",
+              "BeforeValue": "ACCOUNT.dkr.ecr.us-west-2.amazonaws.com/repo:old",
+              "AfterValue": "ACCOUNT.dkr.ecr.us-west-2.amazonaws.com/repo:new",
+              "AttributeChangeType": "Modify"
+            },
+            "Evaluation": "Static",
+            "ChangeSource": "DirectModification"
+          },
+          {
+            "Target": {
+              "Attribute": "Properties",
+              "Name": "EnvironmentVariables",
+              "RequiresRecreation": "Never",
+              "Path": "/Properties/EnvironmentVariables/MODEL_ID",
+              "BeforeValue": "model-a",
+              "AfterValue": "model-b",
+              "AttributeChangeType": "Modify"
+            },
+            "Evaluation": "Static",
+            "ChangeSource": "DirectModification"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -88,7 +88,7 @@ Some changes must never go out through the routine one-click path: anything that
 1. **Given** a candidate whose change preview includes a deletion or replacement of any resource, **When** it is classified, **Then** the routine release is refused and the owner is told which resource and why.
 2. **Given** a candidate that changes access permissions, sign-in, the spend controls, data stores or memory, **When** it is classified, **Then** it is handled per FR-008 rather than as a routine release.
 3. **Given** a candidate that changes the model, the system prompt or the output-token cap, **When** it is classified, **Then** the approval request states that this is a behavior change that the automated checks cannot see, and links the owner's golden-set evidence requirement.
-4. **Given** production runtime settings differ from what the code declares, **When** a candidate is prepared, **Then** the drift is reported by name and the release is refused until the owner reconciles it (in code or in the console).
+4. ~~**Given** production runtime settings differ from what the code declares, **When** a candidate is prepared, **Then** the drift is reported by name and the release is refused until the owner reconciles it (in code or in the console).~~ _Dropped by owner decision 2026-12-18 (tasks.md C9): console edits are expected to be overwritten by a release, so there is no drift check._
 5. **Given** a candidate whose change cannot be classified, **When** it is classified, **Then** it is refused (fail closed), never treated as routine.
 
 ---
@@ -125,7 +125,7 @@ The owner can stop the delivery process from releasing anything — during an ev
 
 ### Edge Cases
 
-- **Console drift silently reverted.** `MAX_OUTPUT_TOKENS` was raised from the coded `250` to `400` in the console on 2026-12-06 (#112). A deploy that changes nothing in the runtime's template leaves such edits alone, but a release that _does_ update the runtime (for example a new agent image) is expected to reapply every coded setting, silently undoing the console edit. This is unverified and must be checked during the baseline inventory; FR-010 makes drift a refusal either way.
+- **Console drift silently reverted.** `MAX_OUTPUT_TOKENS` was raised from the coded `250` to `400` in the console on 2026-12-06 (#112). A deploy that changes nothing in the runtime's template leaves such edits alone, but a release that _does_ update the runtime (for example a new agent image) is expected to reapply every coded setting, silently undoing the console edit. This is unverified. **Owner decision 2026-12-18 (tasks.md C9): this is accepted.** There is no drift refusal, and a release that updates the runtime may overwrite console edits; the owner makes lasting settings changes in code.
 - **Unknown starting point.** No record says which commit is in production today. The first release has no trustworthy baseline and must be handled as a supervised pilot (FR-016).
 - **A live conversation during a release.** The browser always talks to the runtime's default endpoint, so a release changes the backend under active sessions. A user mid-conversation may see a dropped turn or the signal-lost state.
 - **Stale browser tabs.** Publishing a new frontend removes files that an already-open tab may request later. The tab breaks until refreshed.
@@ -157,7 +157,7 @@ The owner can stop the delivery process from releasing anything — during an ev
 - **FR-007**: Preparation MUST classify each candidate from the actual previewed production changes (not from file names or pull-request titles) as one of: _no-op_, _routine_ (only the agent application image and/or the frontend site content change), _behavior change_ (model, system prompt or output-token cap), _infrastructure_ (anything else), or _unsafe_ (any deletion or replacement, any unclassifiable change, or a missing baseline). Classification MUST use an allowlist of known routine changes and fail closed.
 - **FR-008**: The pipeline MUST release only _routine_ and _behavior change_ candidates. It MUST refuse _infrastructure_ candidates and tell the owner to deploy them by hand with the existing temporary-credential process; the next candidate is then prepared against the new production baseline.
 - **FR-009**: _Unsafe_ candidates MUST be refused outright. Approval MUST NOT override a deletion or replacement; that needs an explicit migration and data-protection plan outside this pipeline.
-- **FR-010**: Preparation MUST compare production's actual runtime settings with the settings the code declares and MUST refuse the release, naming each drifted setting, until they match.
+- **FR-010**: ~~Preparation MUST compare production's actual runtime settings with the settings the code declares and MUST refuse the release, naming each drifted setting, until they match.~~ **Dropped by owner decision 2026-12-18 (tasks.md C9).** The owner expects console edits to be overwritten by a release. Preparation does not compare runtime settings, and the record's `drift` field stays empty.
 - **FR-011**: _Behavior change_ candidates MUST state in the approval request that the automated checks cannot detect a change to the character's behavior, and MUST require the owner to confirm that a golden-set review was done.
 
 **Identity and public-repository safety**
@@ -169,7 +169,7 @@ The owner can stop the delivery process from releasing anything — during an ev
 
 **Verification, records and recovery**
 
-- **FR-016**: The first release MUST be a supervised pilot. It must establish the production baseline (the deployed revision, or an explicit record that it is unknown), detect drift per FR-010, and be verified by the owner by hand before routine approvals are enabled.
+- **FR-016**: The first release MUST be a supervised pilot. It must establish the production baseline (the deployed revision, or an explicit record that it is unknown), and be verified by the owner by hand before routine approvals are enabled. (The drift detection this requirement once named was dropped: tasks.md C9.)
 - **FR-017**: After every release and rollback, the system MUST automatically verify that the changed components are healthy and that the live site serves the released build. It must also check that signed-out requests are still refused and that the site loads in a browser without startup errors. A failed verification MUST mark the release failed and notify the owner. Automated verification MUST NOT make spend-bearing calls (model, voice, memory or search). For the pilot, _behavior change_ releases and rollbacks, the release MUST prompt the owner to hold a short signed-in conversation and record the result.
 - **FR-018**: Every release attempt MUST produce a record: the commit, artifact fingerprints, classification, approver, start and end times, verification result and outcome. Only a verified release becomes the known-good release.
 - **FR-019**: The owner MUST be able to roll back to any retained previous known-good release on demand, with approval, redeploying its original artifacts without rebuilding. A rollback target whose artifacts are missing MUST fail explicitly.
@@ -197,7 +197,7 @@ The owner can stop the delivery process from releasing anything — during an ev
 - **SC-003**: In negative testing, 0 of the attempts from fork pull requests, non-`main` refs and non-owner approvers obtain production access or release anything.
 - **SC-004**: In the pilot audit, 0 sensitive identifiers (account ID, ARNs, email addresses, secrets) appear in public logs or artifacts.
 - **SC-005**: A rollback to the previous known-good release completes and verifies within 30 minutes of the owner's decision, with no rebuild.
-- **SC-006**: Every candidate seeded with a deletion, a replacement, an IAM change, a drifted setting or an unclassifiable change is refused from the routine path (100% in testing).
+- **SC-006**: Every candidate seeded with a deletion, a replacement, an IAM change or an unclassifiable change is refused from the routine path (100% in testing). (A drifted setting was removed from this list: tasks.md C9.)
 - **SC-007**: Across the pilot and the rollback drill, user data, the allowlist, the spend ledger and the hard-stop state are unchanged.
 - **SC-008**: The delivery process adds no more than $0.50 per month to the AWS bill at the agreed release frequency, inside P2's $5 non-application reserve.
 - **SC-009**: The owner can name the commit running in production at any time, from the release record, in under a minute.

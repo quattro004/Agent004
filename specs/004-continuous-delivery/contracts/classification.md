@@ -6,7 +6,7 @@
 
 - One `DescribeChangeSet` response per stack (`MaxHeight-Agent`, `MaxHeight-Frontend`), fetched with `--include-property-values` and all pages read. If a stack has no changes, CloudFormation reports a `FAILED` change set with a "didn't contain changes" status reason. That is treated as an empty change list for that stack and as nothing else; any other `FAILED` reason is `unsafe`.
 - The list of repository paths changed between `deployedCommitBefore` and the candidate commit, or `unknown`.
-- The baseline's `drift` list and whether a baseline exists.
+- ~~The baseline's `drift` list and whether a baseline exists.~~ Dropped (tasks.md C9): there is no drift list; the record's `drift` stays empty.
 
 ## Output
 
@@ -34,9 +34,11 @@ Escalation from source paths may only raise the class, never lower it:
 | E1  | A changed path under `packages/agent/src/personality/` and the result so far is `routine`         | `behavior-change`, reason "system prompt or persona source changed" |
 | E2  | Changed paths are `unknown` (pilot) and the result so far is `routine`                            | `behavior-change`, reason "baseline commit unknown"  |
 
+_Interim (tasks.md C11): E2 is not built. Until it is, a routine result with unknown changed paths is refused as `infrastructure`, which is stricter than the row above._
+
 Applied after classification:
 
-- A non-empty baseline `drift` list is reported as its own refusal (`drift`), not as a class (FR-010).
+- ~~A non-empty baseline `drift` list is reported as its own refusal (`drift`), not as a class (FR-010).~~ Dropped (tasks.md C9). The `drift` refusal reason is never produced.
 - An empty change list for both stacks is `no-op`.
 
 ## Fail-closed guarantees (each is a unit test)

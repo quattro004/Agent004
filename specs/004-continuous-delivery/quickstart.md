@@ -15,12 +15,24 @@ These are owner-only steps. Every AWS step uses temporary credentials in environ
 
    The Agent and Frontend diffs must show **no resource changes**; only the synthesizer's parameters and rules may differ. If any resource changes, stop. Otherwise deploy those three stacks with the same contexts.
 
+   **Two things this deploy does that you should know about.** (a) The two stacks now publish assets under the dedicated key prefix `md-release/` and image tag prefix `md-release-` (security review S1), so this deploy **re-uploads** the Agent image and the site bundle under the new names; the first deploy is slower and one extra image lands in the bootstrap repository. Nothing already in the repository is changed. (b) `prepare` can write only under that prefix in the bucket.
+
+   **Verify the bootstrap repository has immutable tags** (ECR has no IAM condition on the pushed tag, so this is the control on `prepare`'s push right; see [contracts/delivery-iam.md](./contracts/delivery-iam.md), "Residual risk (S1, ECR)"):
+
+   ```sh
+   aws ecr describe-repositories --repository-names cdk-hnb659fds-container-assets-<account>-us-west-2 --query 'repositories[0].imageTagMutability' --output text
+   ```
+
+   It must print `IMMUTABLE`. If it prints `MUTABLE`, re-bootstrap with a current CDK CLI (the 2.1149.0 template creates it immutable), or record the exception, before the pilot.
+
+   **Confirm the AWS CLI** that the workflow runners use is 2.22.5 or later (`aws --version` is printed at the start of both jobs and the job fails if it is older). GitHub-hosted runners ship a current v2; a self-hosted runner would need an upgrade.
+
 2. **Create the GitHub environments** (Settings → Environments):
 
    | Environment          | Deployment branches | Required reviewers | Prevent self-review | Secrets / variables |
    | -------------------- | ------------------- | ------------------ | ------------------- | ------------------- |
-   | `production-prepare` | `main` only         | none               | —                   | prepare role ARN, release store name, `budgetAlertEmail`, `cognitoDomainPrefix`, `googleClientId` (all **secrets**, so they are masked) |
-   | `production`         | `main` only         | owner              | **off** (sole maintainer, FR-014) | release role ARN, release store name, site URL (secrets) |
+   | `production-prepare` | `main` only         | none               | —                   | secrets (masked): `PREPARE_ROLE_ARN`, `AGENT_DEPLOY_ROLE_ARN`, `FRONTEND_DEPLOY_ROLE_ARN` (the two per-stack service roles), `RELEASE_STORE`, `BUDGET_ALERT_EMAIL`, `COGNITO_DOMAIN_PREFIX`, `GOOGLE_CLIENT_ID`, `SITE_URL` |
+   | `production`         | `main` only         | owner              | **off** (sole maintainer, FR-014) | secrets: `RELEASE_ROLE_ARN`, `RELEASE_STORE`, `SITE_URL` |
 
 3. **Confirm the OIDC subject format is still the default** (`gh api /repos/quattro004/Agent004/actions/oidc/customization/sub` returns `use_default: true`). If it is not, the role trust in [contracts/delivery-iam.md](./contracts/delivery-iam.md) must change first.
 
@@ -28,7 +40,7 @@ These are owner-only steps. Every AWS step uses temporary credentials in environ
 
 ## 2. Supervised pilot (FR-016)
 
-1. **Baseline inventory.** Record which commit production is running, or record it as unknown. Resolve drift first: revert the console `MAX_OUTPUT_TOKENS=400` per `docs/tdd-plans/2026-12-06-bedrock-testing.md` row 5.4a, or change the code through a reviewed PR.
+1. **Baseline inventory.** Record which commit production is running, or record it as unknown. (There is no drift step: tasks.md C9. A release that updates the runtime overwrites console edits such as `MAX_OUTPUT_TOKENS=400`; the owner accepts that.)
 2. **Merge a small routine change** (for example, site copy). Watch `prepare`:
    - Classification is `routine` with component `site-content`.
    - The public summary contains no account ID, ARN or email (SC-004). Search the full log for the account ID and the `arn:` pattern.
@@ -47,7 +59,7 @@ These are owner-only steps. Every AWS step uses temporary credentials in environ
 | On the same branch, a job naming `production-prepare`                   | GitHub blocks the job before it gets a token (deployment branch policy) |
 | Approval by a non-owner                                                  | Not possible: the owner is the only reviewer; `release` also checks the approver |
 | A candidate with a seeded IAM change, a deletion, a replacement or an unknown property | Refused as `infrastructure` or `unsafe`, with no approval prompt |
-| A drifted runtime setting (console edit)                                 | Refused as `drift`, naming the key                   |
+| ~~A drifted runtime setting (console edit)~~ (dropped, C9)               | Not checked; the release overwrites it               |
 | Two merges in a row, then approve the older                              | Older refused as `superseded`; only the newest releases |
 | `CONTROL#HALT` present                                                   | Refused as `hard-stop` until dispatched with `confirm_hard_stop` |
 | A behavior change approved without `golden-set reviewed` in the comment | Refused by `release`; nothing executed               |
