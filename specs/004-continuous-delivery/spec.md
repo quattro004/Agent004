@@ -34,6 +34,7 @@ The chosen model (confirmed 2026-12-18), **"prepare on merge, release on approva
 - Q: Should the pipeline also release infrastructure changes? → A: No. It releases the agent image and site content only; infrastructure is refused and deployed by hand. The owner expects few infrastructure changes (FR-008).
 - Q: Should each release include an automated signed-in conversation? → A: No. Automated checks stay free of spend; the owner holds a signed-in conversation for the pilot, behavior changes and rollbacks (FR-017).
 - Q: Proposed numbers? → A: Confirmed: 5 retained releases, 15-minute verification window, ≤ $0.50/month, 30-minute release and rollback targets.
+- Q: Should releases create git tags or GitHub Releases? → A: No. Max Height is a continuously delivered website, not a versioned distributable; GitHub deployment records plus the private release record (FR-018) identify each release by commit and artifact fingerprints. This also keeps the delivery job from needing repository write access.
 
 ## User Scenarios & Testing _(mandatory)_
 
@@ -219,3 +220,4 @@ The owner can stop the delivery process from releasing anything — during an ev
 - Automatic Dependabot merging.
 - Releasing infrastructure changes (FR-008); they stay manual. The owner expects them to be rare.
 - Automated signed-in, spend-bearing conversation checks (FR-017).
+- Git tags, version numbers and GitHub Releases for production releases.
