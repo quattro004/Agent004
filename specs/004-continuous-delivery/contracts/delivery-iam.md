@@ -42,6 +42,7 @@ All statements are Region-scoped to `us-west-2` (`aws:RequestedRegion`) unless t
 | Observe                     | `cloudformation:DescribeStacks`, `GetTemplate`, `DescribeChangeSet`, `DescribeStackEvents` | Agent and Frontend stack ARNs                                                      |
 | Re-check and verify         | `bedrock-agentcore:GetAgentRuntime`, `dynamodb:GetItem` (as above)             | As above                                                                            |
 | Release store               | `s3:GetObject`, `s3:PutObject`, `s3:ListBucket`                                 | Release store bucket                                                                |
+| ECR cleanup (research R10)  | `ecr:DescribeImages`, `ecr:BatchDeleteImage`                                    | The bootstrap container-assets repository ARN only                                  |
 
 `release` has no `CreateChangeSet` and no `iam:PassRole`. It can only execute what `prepare` staged under a narrow service role ([research R4](../research.md#r4-identity-github-oidc-environment-scoped-trust-no-cdk-bootstrap-roles)).
 
@@ -61,6 +62,7 @@ Trusted by `cloudformation.amazonaws.com` with `aws:SourceAccount` = this accoun
 3. No statement grants `sts:AssumeRole` on any `cdk-*` bootstrap role, and no role can pass the bootstrap `cfn-exec-role`.
 4. `CreateChangeSet` always carries the `cloudformation:RoleArn` condition, and `ExecuteChangeSet` always carries the `ChangeSetName` condition.
 5. Nothing grants write access to the control table, Cognito, AgentCore Memory, Budgets or the runtime role's policies (FR-020).
-6. The release store blocks public access, enforces TLS and has versioning enabled.
+6. `ecr:BatchDeleteImage` is granted only to `release`, only on the bootstrap container-assets repository. No other delete action on any artifact store exists.
+7. The release store blocks public access, enforces TLS and has versioning enabled.
 
 These are behavioral security properties of a file we author. A wrong grant is a human mistake the build would not catch, so these are proper tests, not guard tests.

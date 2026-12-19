@@ -33,7 +33,7 @@ These are owner-only steps. Every AWS step uses temporary credentials in environ
 3. **Approve.** Watch the release and verification steps, then hold a short signed-in conversation and dispatch `record-human-check`.
 4. **Capture fixtures.** Save the real change sets (sanitized) as classifier fixtures.
 5. **Adjust permissions.** Add any IAM action the dry run proved missing, by name.
-6. **Merge an agent-only change.** Measure _D_, the ECR storage growth, and apply the cost gate in [plan.md](./plan.md#cost-model).
+6. **Merge an agent-only change.** Measure _D_, the ECR storage growth, against the [cost model](./plan.md#cost-model). Confirm the cleanup deleted nothing outside the delete set in [research R10](./research.md#r10-retention-and-rollback); during the pilot there are no older recorded images to delete.
 
 ## 3. Negative tests (SC-003, SC-006)
 

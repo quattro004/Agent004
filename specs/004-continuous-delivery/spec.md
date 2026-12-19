@@ -35,6 +35,7 @@ The chosen model (confirmed 2026-12-18), **"prepare on merge, release on approva
 - Q: Should each release include an automated signed-in conversation? → A: No. Automated checks stay free of spend; the owner holds a signed-in conversation for the pilot, behavior changes and rollbacks (FR-017).
 - Q: Proposed numbers? → A: Confirmed: 5 retained releases, 15-minute verification window, ≤ $0.50/month, 30-minute release and rollback targets.
 - Q: Should releases create git tags or GitHub Releases? → A: No. Max Height is a continuously delivered website, not a versioned distributable; GitHub deployment records plus the private release record (FR-018) identify each release by commit and artifact fingerprints. This also keeps the delivery job from needing repository write access.
+- Q: Should old release images be cleaned up, and would retaining fewer than 5 save money? → A: Clean up from the start. Without cleanup, image storage grows with every release and could exceed SC-008 within a year. With cleanup, retaining 3 instead of 5 saves at most about $0.03/month, so retention stays at 5. Cleanup deletes only images the pipeline itself recorded (plan.md § Cost model, research R10).
 
 ## User Scenarios & Testing _(mandatory)_
 

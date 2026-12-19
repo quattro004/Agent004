@@ -107,7 +107,12 @@ Input: [`docs/continuous-delivery-plan.md`](../../docs/continuous-delivery-plan.
 ## R10. Retention and rollback
 
 - **Decision**: Rollback is a `workflow_dispatch` input naming a release ID. It must be one of the last 5 known-good releases (confirmed default). It re-runs the same prepare/approve/release path against that release's **archived** cloud assembly via `cdk deploy --app <archived assembly>`. Assets already exist, so nothing is rebuilt. A missing image or site archive fails explicitly (FR-019).
-- **Artifact deletion**: Nothing deletes images or site archives in this feature by default. The bootstrap repository and bucket have no lifecycle rules that would expire referenced assets, so retention of 5 is a floor. Keeping everything is cheap only if image layers deduplicate well; [plan.md § Cost model](./plan.md#cost-model) sets a measured gate that pulls a bounded cleanup into this feature if they do not. That cleanup would keep every digest named by the last 5 known-good records plus the current one. It would not be `cdk gc`, which keeps only assets the currently deployed templates reference and would delete rollback targets.
+- **Artifact deletion (confirmed by the owner 2026-12-18)**: A bounded ECR cleanup is part of this feature. Without it, storage grows with every release and the cost model's upper bound breaches SC-008 within a year ([plan.md § Cost model](./plan.md#cost-model)). Keeping 3 instead of 5 would save at most about $0.03/month once cleanup exists, so retention stays at 5.
+  - **When**: After a release or rollback is verified, as the last steps of the `release` job (`packages/infra/lib/delivery/cleanup.ts`).
+  - **Keep set**: `known-good.current`, every ID in `known-good.history`, the `latest-candidate`, and the digest the deployed `MaxHeight-Agent` template references.
+  - **Delete set**: only digests that appear in one of **our** release records and are not in the keep set. Images the pipeline never recorded are never deleted: those from manual deploys, from before the pilot, or from any other CDK app sharing the account-wide bootstrap repository.
+  - **On failure**: Cleanup failing fails the run visibly. The release stays `verified`, because production is already correct.
+  - **Not in scope**: S3 site archives, which cost about $0.02/month at month 12 and share the bootstrap bucket with every stack's file assets. Not `cdk gc` either: it keeps only assets the currently deployed templates reference, so it would delete rollback targets.
 - **Pilot**: Rollback drill (quickstart scenario 6).
 
 ## R11. Verification
