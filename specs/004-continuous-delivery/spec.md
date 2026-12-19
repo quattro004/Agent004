@@ -24,7 +24,16 @@ Three patterns dominate; the research is summarized so the decision in FR-001 is
 | **Continuous delivery with an approval gate** — every merge is built and prepared automatically, then waits for a person | The common default for production environments on GitHub Actions                  | Good. The owner sees exactly what will change, approves when convenient, and can batch several merges into one release. Required-reviewer gates are free for public repos. |
 | **On-demand / tag-driven** — a person dispatches a release or pushes a release tag                                       | Open-source libraries and apps that publish versioned releases                    | Workable, but nothing is prepared until asked, so the owner learns what a release contains only after starting it.                                                       |
 
-The recommended model, **"prepare on merge, release on approval"**, is the second row: it is on-demand in every way that matters (nothing reaches production without the owner's click), while still doing the build and change preview automatically.
+The chosen model (confirmed 2026-12-18), **"prepare on merge, release on approval"**, is the second row: it is on-demand in every way that matters (nothing reaches production without the owner's click), while still doing the build and change preview automatically.
+
+## Clarifications
+
+### Session 2026-12-18
+
+- Q: Trigger model — release automatically on merge, on approval, or only on manual dispatch? → A: Prepare on merge, release on owner approval, for every classification (FR-001).
+- Q: Should the pipeline also release infrastructure changes? → A: No. It releases the agent image and site content only; infrastructure is refused and deployed by hand. The owner expects few infrastructure changes (FR-008).
+- Q: Should each release include an automated signed-in conversation? → A: No. Automated checks stay free of spend; the owner holds a signed-in conversation for the pilot, behavior changes and rollbacks (FR-017).
+- Q: Proposed numbers? → A: Confirmed: 5 retained releases, 15-minute verification window, ≤ $0.50/month, 30-minute release and rollback targets.
 
 ## User Scenarios & Testing _(mandatory)_
 
@@ -133,7 +142,7 @@ The owner can stop the delivery process from releasing anything — during an ev
 
 **Trigger and approval**
 
-- **FR-001**: The system MUST prepare a release candidate automatically for every commit on `main` whose `CI` and `Audit` checks both pass, and MUST NOT change production until the owner approves that specific candidate. [NEEDS CLARIFICATION: Confirm the trigger model. Recommended: prepare on merge, release on approval (Option A). Alternatives: B — release application-only changes automatically and approve the rest (the earlier plan's model, unsafe without staging); C — prepare nothing until the owner manually dispatches a release.]
+- **FR-001**: The system MUST prepare a release candidate automatically for every commit on `main` whose `CI` and `Audit` checks both pass, and MUST NOT change production until the owner approves that specific candidate. No change of any classification is released without approval.
 - **FR-002**: Preparation MUST NOT modify running production resources. It may publish artifacts and stage the change, but applying it is a separate, approved step.
 - **FR-003**: The approval request MUST show, without exposing sensitive identifiers publicly: the candidate commit, the currently deployed commit, the commits between them, the components that would change, and the classification from FR-007.
 - **FR-004**: An approval MUST apply only to the exact candidate it was shown — the same commit, artifacts and staged change. If the production baseline changes after preparation, the approval MUST be invalidated and the candidate re-prepared.
@@ -143,7 +152,7 @@ The owner can stop the delivery process from releasing anything — during an ev
 **Classification and scope**
 
 - **FR-007**: Preparation MUST classify each candidate from the actual previewed production changes (not from file names or pull-request titles) as one of: _no-op_, _routine_ (only the agent application image and/or the frontend site content change), _behavior change_ (model, system prompt or output-token cap), _infrastructure_ (anything else), or _unsafe_ (any deletion or replacement, any unclassifiable change, or a missing baseline). Classification MUST use an allowlist of known routine changes and fail closed.
-- **FR-008**: _Infrastructure_ changes MUST NOT be released through the routine path. [NEEDS CLARIFICATION: Should this feature also release infrastructure changes? Recommended: no — for the first version the pipeline releases routine and behavior-change candidates only; infrastructure candidates are refused with instructions to deploy by hand using the existing temporary-credential process, after which the pipeline resumes from the new baseline. Alternative: the pipeline also releases infrastructure changes behind the same approval, which requires a far more powerful delivery identity reachable from a public repository.]
+- **FR-008**: The pipeline MUST release only _routine_ and _behavior change_ candidates. It MUST refuse _infrastructure_ candidates and tell the owner to deploy them by hand with the existing temporary-credential process; the next candidate is then prepared against the new production baseline.
 - **FR-009**: _Unsafe_ candidates MUST be refused outright. Approval MUST NOT override a deletion or replacement; that needs an explicit migration and data-protection plan outside this pipeline.
 - **FR-010**: Preparation MUST compare production's actual runtime settings with the settings the code declares and MUST refuse the release, naming each drifted setting, until they match.
 - **FR-011**: _Behavior change_ candidates MUST state in the approval request that the automated checks cannot detect a change to the character's behavior, and MUST require the owner to confirm that a golden-set review was done.
@@ -158,7 +167,7 @@ The owner can stop the delivery process from releasing anything — during an ev
 **Verification, records and recovery**
 
 - **FR-016**: The first release MUST be a supervised pilot. It must establish the production baseline (the deployed revision, or an explicit record that it is unknown), detect drift per FR-010, and be verified by the owner by hand before routine approvals are enabled.
-- **FR-017**: After every release and rollback, the system MUST automatically verify that the changed components are healthy and that the live site serves the released build. It must also check that signed-out requests are still refused and that the site loads in a browser without startup errors. A failed verification MUST mark the release failed and notify the owner. [NEEDS CLARIFICATION: Should verification include a real, signed-in conversation with Max Height after each release? Recommended: no — keep automated checks free, and have the owner hold a quick signed-in conversation for the pilot, behavior changes and rollbacks. Alternative: an automated paid conversation each release, which requires a test identity on the allowlist and adds model and voice cost to every release.]
+- **FR-017**: After every release and rollback, the system MUST automatically verify that the changed components are healthy and that the live site serves the released build. It must also check that signed-out requests are still refused and that the site loads in a browser without startup errors. A failed verification MUST mark the release failed and notify the owner. Automated verification MUST NOT make spend-bearing calls (model, voice, memory or search). For the pilot, _behavior change_ releases and rollbacks, the release MUST prompt the owner to hold a short signed-in conversation and record the result.
 - **FR-018**: Every release attempt MUST produce a record: the commit, artifact fingerprints, classification, approver, start and end times, verification result and outcome. Only a verified release becomes the known-good release.
 - **FR-019**: The owner MUST be able to roll back to any retained previous known-good release on demand, with approval, redeploying its original artifacts without rebuilding. A rollback target whose artifacts are missing MUST fail explicitly.
 - **FR-020**: No release or rollback may modify or restore user data, Cognito users, memory records, the allowlist, the spend ledger, the halt flag or the hard-stop state.
@@ -196,7 +205,7 @@ The owner can stop the delivery process from releasing anything — during an ev
 - **The owner is the only approver.** GitHub's "prevent self-review" setting is therefore off; enabling it would make every release impossible.
 - **GitHub Actions and the existing CDK application are the delivery mechanism.** No CodePipeline, CodeBuild, self-hosted runners or second deployment tool. Environment required reviewers are available because the repository is public.
 - **Existing gates stay as they are.** `CI` and `Audit` keep their job names (the branch ruleset depends on them) and continue to run with no AWS access on pull requests.
-- **Proposed defaults, confirm at review:** retain the artifacts of the last **5** known-good releases for rollback; a verification that does not pass within **15 minutes** fails the release; a candidate left unapproved expires when GitHub fails the waiting job after 30 days.
+- **Confirmed defaults (2026-12-18):** retain the artifacts of the last **5** known-good releases for rollback; a verification that does not pass within **15 minutes** fails the release; a candidate left unapproved expires when GitHub fails the waiting job after 30 days.
 - **Release frequency for the cost model:** about one release per week, with bursts when Dependabot groups merge.
 - **Automatic Dependabot merging stays off.** A merged Dependabot change is released like any other change.
 - **The wiki's deployment guide is stale** (it still describes a pre-deployment architecture). Reconciling it is part of this feature's documentation work, with approval before any wiki push.
@@ -208,4 +217,5 @@ The owner can stop the delivery process from releasing anything — during an ev
 - Automated golden-set (paid model) runs per release.
 - Zero-downtime or atomic frontend/backend releases.
 - Automatic Dependabot merging.
-- Releasing infrastructure changes, unless FR-008 is resolved the other way.
+- Releasing infrastructure changes (FR-008); they stay manual. The owner expects them to be rare.
+- Automated signed-in, spend-bearing conversation checks (FR-017).

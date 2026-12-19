@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,6 +31,6 @@
 
 ## Notes
 
-- Three [NEEDS CLARIFICATION] markers remain by design and await the owner: FR-001 (trigger model), FR-008 (infrastructure scope), FR-017 (signed-in verification).
+- All three clarifications (FR-001 trigger model, FR-008 infrastructure scope, FR-017 signed-in verification) were resolved by the owner on 2026-12-18; see the spec's Clarifications section.
 - The platform is named (GitHub, AWS, the existing CDK application) because it is a fixed constraint of the existing project, not a choice this spec makes. Tooling below that level is left to the plan.
-- Numeric defaults (5 retained releases, 15-minute verification window, $0.50/month, 30-minute release and rollback) are proposals listed in Assumptions for confirmation at review.
+- Numeric defaults (5 retained releases, 15-minute verification window, $0.50/month, 30-minute release and rollback) were confirmed by the owner on 2026-12-18.
