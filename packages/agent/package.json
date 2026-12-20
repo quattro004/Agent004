@@ -13,22 +13,22 @@
     "typecheck": "tsc -b --noEmit"
   },
   "dependencies": {
-    "@aws-sdk/client-bedrock-agentcore": "3.1188.0",
-    "@aws-sdk/client-bedrock-runtime": "3.1188.0",
-    "@aws-sdk/client-dynamodb": "3.1188.0",
-    "@aws-sdk/client-polly": "3.1188.0",
-    "@aws-sdk/client-ssm": "3.1188.0",
+    "@aws-sdk/client-bedrock-agentcore": "3.1192.0",
+    "@aws-sdk/client-bedrock-runtime": "3.1192.0",
+    "@aws-sdk/client-dynamodb": "3.1192.0",
+    "@aws-sdk/client-polly": "3.1192.0",
+    "@aws-sdk/client-ssm": "3.1192.0",
     "@aws/aws-distro-opentelemetry-node-autoinstrumentation": "0.15.0",
     "@opentelemetry/api": "1.9.1",
-    "@strands-agents/sdk": "1.28.0",
+    "@strands-agents/sdk": "1.29.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@opentelemetry/sdk-trace": "^2.12.1",
-    "@types/node": "24.19.4",
+    "@opentelemetry/sdk-trace": "^2.12.2",
+    "@types/node": "24.19.5",
     "@vitest/coverage-v8": "5.1.2",
     "aws-sdk-client-mock": "^4.1.0",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.3",
     "vitest": "5.1.2"
   }
