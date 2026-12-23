@@ -74,6 +74,40 @@ describe('public job summary (research R13, release-workflow.md)', () => {
     expect(text).toContain('- MaxHeight-Agent: Runtime is not on the routine allowlist');
   });
 
+  describe('a refusal that names a long CDK logical ID (PR #125 review, finding 16)', () => {
+    // CDK appends an 8-character hash to the construct path, so a logical ID is often longer
+    // than 32 characters. Refusing it would crash the most common refusal, an infrastructure one.
+    const logicalId = 'ExecutionRoleDefaultPolicy1234ABCD';
+    const refusal = (reason: string) =>
+      render({
+        classification: { class: 'infrastructure', components: [], reasons: [reason] },
+        state: 'refused',
+        refusal: { reason: 'infrastructure', details: [] },
+      });
+
+    test('is rendered when it comes from the classifier, as a stack and a logical ID', () => {
+      expect(logicalId.length).toBeGreaterThanOrEqual(32);
+
+      const text = refusal(`MaxHeight-Agent: ${logicalId} is not on the routine allowlist`);
+
+      expect(text).toContain(`- MaxHeight-Agent: ${logicalId} is not on the routine allowlist`);
+    });
+
+    test('still refuses a secret-shaped token in free text', () => {
+      expect(() => refusal(`the key ${logicalId} changed`)).toThrow('secret-shaped');
+    });
+
+    test('still refuses a long token that merely follows a stack name in other words', () => {
+      expect(() => refusal(`MaxHeight-Agent: changed ${logicalId}`)).toThrow('secret-shaped');
+    });
+
+    test('still refuses a sensitive value placed where a logical ID would be', () => {
+      expect(() => refusal('MaxHeight-Agent: AKIAABCDEFGHIJKLMNOP is not on the routine')).toThrow(
+        'sensitive',
+      );
+    });
+  });
+
   test.each([
     ['verified', {}, 'verified'],
     ['failed', { failureReason: 'change-set-failed' as const }, 'failed: change-set-failed'],

@@ -46,6 +46,14 @@ const REASON = /^[A-Za-z0-9 _:.,;()'-]{1,200}$/;
 // A digit run bounded by hex characters is part of a hex string (a commit SHA), not a number.
 const NOT_IN_HEX = (digits: string) => new RegExp(`(?<![0-9a-fA-F])${digits}(?![0-9a-fA-F])`);
 
+/**
+ * What classify.ts writes to name a resource: one released stack and one CloudFormation logical
+ * ID. CDK appends a hash to every construct path, so such an ID is routinely longer than the
+ * secret-shaped threshold below; only this structurally validated form is exempt from that
+ * one scan. Every other scan still sees it.
+ */
+const RESOURCE_LABEL = /\bMaxHeight-(?:Agent|Frontend): [A-Za-z0-9]{1,255}\b/g;
+
 const SENSITIVE: [string, RegExp][] = [
   ['an ARN', /arn:/i],
   ['an email address', /[^\s@]+@[^\s@]+\.[^\s@]+/],
@@ -64,7 +72,10 @@ function scan(text: string, accountId: string): void {
     throw new Error('Summary refused: it contains sensitive content (the account ID)');
   }
   // A long token that is not a plain hex string looks like a secret; a SHA is all hex.
-  const token = text.match(/[A-Za-z0-9+/_=-]{32,}/g)?.find((t) => !/^[0-9a-f]+$/.test(t));
+  const token = text
+    .replace(RESOURCE_LABEL, '')
+    .match(/[A-Za-z0-9+/_=-]{32,}/g)
+    ?.find((t) => !/^[0-9a-f]+$/.test(t));
   if (token)
     throw new Error('Summary refused: it contains sensitive content (a secret-shaped value)');
 }

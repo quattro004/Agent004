@@ -164,6 +164,71 @@ describe('classify fails closed (FR-007)', () => {
     expect(response.class).toBe('infrastructure');
   });
 
+  // PR #125 review, finding 7: a change set that is not finished, not executable or only
+  // partly read must not classify as routine, whatever its changes look like so far.
+  describe('a change set that is not complete, executable and fully read', () => {
+    const routineAgent = () => fixture('agent-image-only') as unknown as Record<string, unknown>;
+    const classified = (overrides: Record<string, unknown>) =>
+      classify({
+        changeSets: {
+          ...noChanges,
+          'MaxHeight-Agent': { ...routineAgent(), ...overrides } as unknown as ChangeSet,
+        },
+        changedPaths: anyPaths,
+      });
+
+    test('the complete, available fixture is still routine', () => {
+      expect(classified({}).class).toBe('routine');
+    });
+
+    test.each(['CREATE_PENDING', 'CREATE_IN_PROGRESS', 'DELETE_COMPLETE', 'SOMETHING_NEW', null])(
+      'Status %s is not routine',
+      (Status) => {
+        const response = classified({ Status });
+
+        expect(response.class).toBe('infrastructure');
+        expect(response.components).toEqual([]);
+        expect(response.reasons).toEqual(['MaxHeight-Agent: change set is not complete']);
+      },
+    );
+
+    test.each([
+      'UNAVAILABLE',
+      'OBSOLETE',
+      'EXECUTE_IN_PROGRESS',
+      'EXECUTE_COMPLETE',
+      'EXECUTE_FAILED',
+      null,
+    ])('ExecutionStatus %s is not routine', (ExecutionStatus) => {
+      const response = classified({ ExecutionStatus });
+
+      expect(response.class).toBe('infrastructure');
+      expect(response.reasons).toEqual(['MaxHeight-Agent: change set cannot be executed']);
+    });
+
+    test('a NextToken means more changes exist than were read, so it is not routine', () => {
+      const response = classified({ NextToken: 'opaque-page-token' });
+
+      expect(response.class).toBe('infrastructure');
+      expect(response.reasons).toEqual(['MaxHeight-Agent: change set has more changes than read']);
+    });
+
+    test('the page token is never repeated in a reason', () => {
+      const response = classified({ NextToken: 'opaque-page-token' });
+
+      expect(JSON.stringify(response)).not.toContain('opaque-page-token');
+    });
+
+    test('FAILED with the no-changes reason still means unchanged', () => {
+      const response = classify({
+        changeSets: noChanges,
+        changedPaths: anyPaths,
+      });
+
+      expect(response).toEqual({ class: 'no-op', components: [], reasons: [] });
+    });
+  });
+
   // Rule E2: an unknown commit range cannot rule out a persona change, so a routine
   // result is released as a behavior change, which needs the owner's golden-set comment.
   describe('E2: an unknown commit range', () => {

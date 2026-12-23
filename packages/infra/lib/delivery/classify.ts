@@ -30,7 +30,10 @@ export interface ResourceChange {
 /** The parts of a DescribeChangeSet response the rules read; anything else is ignored. */
 export interface ChangeSet {
   Status?: string;
+  ExecutionStatus?: string;
   StatusReason?: string;
+  /** Present when DescribeChangeSet returned only the first page of changes. */
+  NextToken?: string;
   Changes: { Type?: string; ResourceChange?: ResourceChange }[];
 }
 
@@ -116,6 +119,20 @@ export function classify(input: ClassifyInput): Classification {
       if (!(typeof reason === 'string' && NO_CHANGES_REASON.test(reason))) {
         reasons.push(`${stack}: change set failed`);
       }
+      continue;
+    }
+    // Changes read from a change set that is still being created, that cannot be executed, or
+    // that was only partly read say nothing certain about what an execute would do.
+    if (changeSet.Status !== 'CREATE_COMPLETE') {
+      reasons.push(`${stack}: change set is not complete`);
+      continue;
+    }
+    if (changeSet.ExecutionStatus !== 'AVAILABLE') {
+      reasons.push(`${stack}: change set cannot be executed`);
+      continue;
+    }
+    if (changeSet.NextToken !== undefined) {
+      reasons.push(`${stack}: change set has more changes than read`);
       continue;
     }
     for (const entry of changeSet.Changes as ChangeSet['Changes']) {
