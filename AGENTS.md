@@ -136,6 +136,9 @@ Package-level commands:
 - **A validation error never echoes a field name or value from a stored record**; the text reaches the public log.
 - **`prepare` trusts the known-good commit as the diff base only while production's live template hashes match it (C40); `plan-execute` rereads freshness itself (C41); the site archive carries an S3 `versionId` that `check-site-bundle` rechecks around the frontend stack (C42).** After that stack the check only detects.
 - **Cleanup deletes only images the repository listing shows with every tag `md-release-*` and outside the keep set; a release record can protect an image but never makes one deletable**, because the prepare role writes `candidates/` records (C43).
+- **Cleanup also keeps the digest the Agent runtime is running when it starts (`liveDigest`), and rechecks each image's tags with `check-image-tags` (a non-empty list, all `md-release-*`)** (C44). A manual Agent deploy publishes `md-release-*` images and bypasses the concurrency group, so never deploy the Agent by hand while a release runs. The prepare role's `PutImage` can still tag an unrelated image into the delete set; that is an accepted residual, deferred as T066.
+- **`prepare` checks each change set's original template against the synthesized one (`check-change-set-templates`) and compares the recorded site archive version with `cdk.out/asset.<hash>` (C45)**; both assumptions are unverified until the pilot (T063). On a known-good mismatch the record's `deployedCommitBefore` is `unknown` (C46).
+- **The summary sanitizer has no hex-neighbour exemption**: it removes only the two validated commit SHAs and the compare link, then scans everything else strictly (C46).
 
 ## Required engineering workflow
 
