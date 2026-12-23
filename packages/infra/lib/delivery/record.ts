@@ -34,7 +34,12 @@ export const REFUSAL_REASONS = [
 ] as const;
 export type RefusalReason = (typeof REFUSAL_REASONS)[number];
 
-export const FAILURE_REASONS = ['change-set-failed', 'verification-failed', 'interrupted'] as const;
+export const FAILURE_REASONS = [
+  'change-set-failed',
+  'verification-failed',
+  'interrupted',
+  'site-bundle-changed',
+] as const;
 export type FailureReason = (typeof FAILURE_REASONS)[number];
 
 export const CLASSES = ['no-op', 'routine', 'behavior-change', 'infrastructure', 'unsafe'] as const;
@@ -63,7 +68,7 @@ export interface ReleaseRecord {
   classification: Classification;
   artifacts: {
     agentImage: { digest: string; assetHash: string };
-    siteBundle: { objectKey: string; sha256: string };
+    siteBundle: { objectKey: string; versionId: string; sha256: string };
     entryAssets: string[];
     siteMarker: string;
     assembly: string;
@@ -404,10 +409,16 @@ function validateArtifacts(value: unknown): string[] {
   }
   if (has(value, 'siteBundle')) {
     const siteBundle = value.siteBundle;
-    errors.push(...shape('artifacts.siteBundle', siteBundle, ['objectKey', 'sha256']));
+    errors.push(...shape('artifacts.siteBundle', siteBundle, ['objectKey', 'versionId', 'sha256']));
     if (isObject(siteBundle)) {
       if (has(siteBundle, 'objectKey') && !isString(siteBundle.objectKey)) {
         errors.push('artifacts.siteBundle.objectKey must be a string');
+      }
+      if (
+        has(siteBundle, 'versionId') &&
+        !(isString(siteBundle.versionId) && siteBundle.versionId !== '')
+      ) {
+        errors.push('artifacts.siteBundle.versionId must be a non-empty string');
       }
       if (
         has(siteBundle, 'sha256') &&

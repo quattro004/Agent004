@@ -27,7 +27,7 @@ function record(overrides: Partial<ReleaseRecord> = {}): ReleaseRecord {
     classification: { class: 'routine', components: ['agent-image'], reasons: [] },
     artifacts: {
       agentImage: { digest, assetHash: 'd1' },
-      siteBundle: { objectKey: 'site.zip', sha256: hex },
+      siteBundle: { objectKey: 'site.zip', versionId: 'version-approved', sha256: hex },
       entryAssets: ['index-abc123.js'],
       siteMarker: hex,
       assembly: 'releases/20261218T101500Z-abc1234/assembly/',
@@ -342,6 +342,9 @@ describe('record validation against release-record.schema.json', () => {
       expect.stringContaining('failureReason'),
     );
     expect(validateRecord(record({ state: 'failed', failureReason: 'interrupted' }))).toEqual([]);
+    expect(
+      validateRecord(record({ state: 'failed', failureReason: 'site-bundle-changed' })),
+    ).toEqual([]);
   });
 
   test('a behavior change past approval needs the golden-set confirmation', () => {
@@ -393,7 +396,25 @@ describe('record validation against release-record.schema.json', () => {
     ],
     [
       'a site bundle without an object key',
-      { artifacts: { ...valid.artifacts, siteBundle: { sha256: hex } } },
+      {
+        artifacts: {
+          ...valid.artifacts,
+          siteBundle: { versionId: 'version-approved', sha256: hex },
+        },
+      },
+    ],
+    [
+      'a site bundle without the object version it was approved at',
+      { artifacts: { ...valid.artifacts, siteBundle: { objectKey: 'site.zip', sha256: hex } } },
+    ],
+    [
+      'a site bundle with an empty object version',
+      {
+        artifacts: {
+          ...valid.artifacts,
+          siteBundle: { objectKey: 'site.zip', versionId: '', sha256: hex },
+        },
+      },
     ],
     ['an extra artifacts field', { artifacts: { ...valid.artifacts, extra: 1 } }],
     ['a site marker that is not a sha256', { artifacts: { ...valid.artifacts, siteMarker: 'x' } }],

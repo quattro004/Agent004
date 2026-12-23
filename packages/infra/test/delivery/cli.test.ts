@@ -516,6 +516,7 @@ describe('delivery CLI: plan-execute', () => {
       observed: {
         agentImageDigest: record.artifacts.agentImage.digest,
         siteBundleSha256: record.artifacts.siteBundle.sha256,
+        siteBundleVersionId: record.artifacts.siteBundle.versionId,
       },
       // Read again just before executing: the candidate is still the latest and the main head,
       // and production is as it was at preparation.
@@ -724,6 +725,26 @@ describe('delivery CLI: plan-execute', () => {
       });
 
       expectStale(h, ['the site bundle differs from the one that was approved']);
+    });
+
+    test('a site bundle that was replaced at the same key and holds the approved bytes', () => {
+      const record = approved(['site-content']);
+      const h = harness({
+        'in.json': planInput({
+          record,
+          changeSets: {
+            'MaxHeight-Agent': null,
+            'MaxHeight-Frontend': executable('MaxHeight-Frontend', frontendUuid),
+          },
+          observed: {
+            agentImageDigest: 'unused',
+            siteBundleSha256: record.artifacts.siteBundle.sha256,
+            siteBundleVersionId: 'version-written-later',
+          },
+        }),
+      });
+
+      expectStale(h, ['the site bundle was replaced after it was approved']);
     });
 
     test('says what changed without repeating an ARN or an account ID', () => {
@@ -1169,6 +1190,59 @@ describe('delivery CLI: check-image-delete (PR #125 review, finding 15)', () => 
 
     expect(h.run('check-image-delete', '--input', 'in.json')).toBe(2);
     expect(h.stderr()).toContain('The delete response could not be read');
+  });
+});
+
+// PR #125 review, second batch, finding 4: `prepare` can still write the archive until the
+// frontend stack's BucketDeployment reads it, so the object version it was approved at is
+// checked again immediately before that stack runs and again after it completes.
+describe('delivery CLI: check-site-bundle', () => {
+  const record = buildRecord();
+
+  test('the approved version is still the current one', () => {
+    const h = harness({
+      'in.json': { record, observedVersionId: record.artifacts.siteBundle.versionId },
+    });
+
+    expect(h.run('check-site-bundle', '--input', 'in.json')).toBe(0);
+    expect(h.out()).toMatchObject({ ok: true });
+  });
+
+  test('a version written after the approval exits 1 and names neither version', () => {
+    const h = harness({ 'in.json': { record, observedVersionId: 'version-written-later' } });
+
+    expect(h.run('check-site-bundle', '--input', 'in.json')).toBe(1);
+    expect(h.out().message).toBe('The site bundle was replaced after it was approved.');
+    expect(h.stdout()).not.toContain('version-written-later');
+  });
+
+  test.each([
+    ['no version', {}],
+    ['an empty version', { observedVersionId: '' }],
+    ['a null version', { observedVersionId: null }],
+  ])('%s could not be read, so the release is not trusted', (_name, extra) => {
+    const h = harness({ 'in.json': { record, ...extra } });
+
+    expect(h.run('check-site-bundle', '--input', 'in.json')).toBe(1);
+    expect(h.out().message).toBe('The site bundle version could not be read.');
+  });
+
+  test('a failed release may be recorded as site-bundle-changed', () => {
+    const h = harness({
+      'in.json': {
+        record: buildRecord({
+          state: 'releasing',
+          approver: owner,
+          approvedAt: '2026-12-18T11:00:00Z',
+          startedAt: '2026-12-18T11:05:00Z',
+        }),
+        to: 'failed',
+        patch: { failureReason: 'site-bundle-changed', endedAt: '2026-12-18T11:10:00Z' },
+      },
+    });
+
+    expect(h.run('record', '--input', 'in.json')).toBe(0);
+    expect(h.out().record).toMatchObject({ state: 'failed', failureReason: 'site-bundle-changed' });
   });
 });
 

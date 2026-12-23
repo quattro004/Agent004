@@ -54,6 +54,7 @@ const COMMANDS = [
   'prepare',
   'check-release',
   'plan-execute',
+  'check-site-bundle',
   'record',
   'summary',
   'verify',
@@ -163,6 +164,7 @@ const HANDLERS: Record<Command, (input: Json, io: CliIo) => Outcome> = {
   prepare,
   'check-release': checkRelease,
   'plan-execute': planExecute,
+  'check-site-bundle': checkSiteBundle,
   record: recordCommand,
   summary,
   verify,
@@ -445,12 +447,35 @@ function planExecute(input: Json): Outcome {
     observed.siteBundleSha256 !== record.artifacts.siteBundle.sha256
   ) {
     stale.push('the site bundle differs from the one that was approved');
+  } else if (
+    components.includes('site-content') &&
+    observed.siteBundleVersionId !== record.artifacts.siteBundle.versionId
+  ) {
+    stale.push('the site bundle was replaced after it was approved');
   }
   if (plan.length === 0 && stale.length === 0) {
     stale.push('the approved record releases no component');
   }
   if (stale.length > 0) return refuseRecord(record, 'refused', 'stale', stale);
   return { ok: true, result: { plan } };
+}
+
+function checkSiteBundle(input: Json): Outcome {
+  const record = needRecord(input);
+  const observed = input.observedVersionId;
+  if (typeof observed !== 'string' || observed === '') {
+    return {
+      ok: false,
+      result: { ok: false, message: 'The site bundle version could not be read.' },
+    };
+  }
+  if (observed !== record.artifacts.siteBundle.versionId) {
+    return {
+      ok: false,
+      result: { ok: false, message: 'The site bundle was replaced after it was approved.' },
+    };
+  }
+  return { ok: true, result: { ok: true } };
 }
 
 function recordCommand(input: Json): Outcome {

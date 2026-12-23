@@ -310,8 +310,23 @@ jobs:
             | select(.value.Type == "Custom::CDKBucketDeployment")
             | .value.Properties.SourceObjectKeys[0]' "$assets/MaxHeight-Frontend.template.json")"
           require_value "the site bundle key" "$site_key"
+          # The version the bundle is approved at. The key is content-hashed, but the prepare role
+          # can still write it until the frontend stack's BucketDeployment reads it, so the
+          # release binds to the object version and checks it again just before that stack runs
+          # (PR #125 review, second batch, finding 4). The version is read on both sides of the
+          # hash so the two describe the same object; an unversioned bucket returns none, and
+          # prepare stops.
+          site_version="$(aws_run "Reading the site bundle version" s3api head-object --bucket "$bucket" \
+            --key "$site_key" --query VersionId --output text)"
+          require_value "the site bundle version" "$site_version"
           site_sha="$(aws_run "Reading the site bundle" s3 cp "s3://$bucket/$site_key" - | sha256sum | cut -d' ' -f1)"
           require_value "the site bundle hash" "$site_sha"
+          site_version_after="$(aws_run "Reading the site bundle version" s3api head-object --bucket "$bucket" \
+            --key "$site_key" --query VersionId --output text)"
+          if [ "$site_version" != "$site_version_after" ]; then
+            echo "The site bundle was replaced during the hash read." >&2
+            exit 1
+          fi
           entry="$(grep -oE '/assets/[^"]+\.(js|css)' packages/frontend/dist/index.html \
             | sed 's#^/assets/##' | sort -u | jq -R -s -c 'split("\n") | map(select(length > 0))')"
           # The hash the build wrote into release.json over every file the site serves. Verify
@@ -323,11 +338,11 @@ jobs:
           require_value "the agent template hash" "$agent_sha"
           frontend_sha="$(template_sha256 "$assets/MaxHeight-Frontend.template.json")"
           require_value "the frontend template hash" "$frontend_sha"
-          jq -n --arg hash "$hash" --arg digest "$digest" --arg key "$site_key" --arg sha "$site_sha" \
+          jq -n --arg hash "$hash" --arg digest "$digest" --arg key "$site_key" --arg sha "$site_sha" --arg version "$site_version" \
             --argjson entry "$entry" --arg marker "$site_marker" --arg assembly "releases/$RELEASE_ID/assembly/" \
             --arg agent "$agent_sha" --arg frontend "$frontend_sha" '{
               agentImage: {digest: $digest, assetHash: $hash},
-              siteBundle: {objectKey: $key, sha256: $sha},
+              siteBundle: {objectKey: $key, versionId: $version, sha256: $sha},
               entryAssets: $entry,
               siteMarker: $marker,
               assembly: $assembly,
@@ -725,6 +740,9 @@ jobs:
           observed_digest="$(aws ecr describe-images --repository-name "$repository" \
             --image-ids "imageTag=md-release-$asset_hash" --query 'imageDetails[0].imageDigest' \
             --output text 2>/dev/null)" || observed_digest=""
+          observed_site_version="$(aws s3api head-object --bucket "$bucket" --key "$site_key" \
+            --query VersionId --output text 2>/dev/null)" || observed_site_version=""
+          have_value "$observed_site_version" || observed_site_version=""
           observed_site_sha="$(aws s3 cp "s3://$bucket/$site_key" - 2>/dev/null | sha256sum | cut -d' ' -f1)" || observed_site_sha=""
           # Read last, after the slow archive and artifact reads, so a merge or a newer candidate
           # that landed during them is seen (PR #125 review, second batch, finding 3). These reads
@@ -739,9 +757,10 @@ jobs:
           require_value "the main head" "$main_head"
           jq -n --slurpfile record "$work/record.json" --argjson changeSets "$change_sets" \
             --argjson expected "$EXPECTED_CHANGE_SET_IDS" --arg digest "$observed_digest" --arg siteSha "$observed_site_sha" \
+            --arg siteVersion "$observed_site_version" \
             --slurpfile latest "$work/latest.json" --slurpfile baseline "$work/baseline.json" --arg head "$main_head" '{
               record: $record[0], changeSets: $changeSets, expectedChangeSetIds: $expected,
-              observed: {agentImageDigest: $digest, siteBundleSha256: $siteSha},
+              observed: {agentImageDigest: $digest, siteBundleSha256: $siteSha, siteBundleVersionId: $siteVersion},
               latestCandidate: $latest[0], mainHead: $head, currentBaseline: $baseline[0]
             }' >"$work/plan-input.json"
           if ! release_cli plan-execute --input "$work/plan-input.json" --output "$work/plan-output.json"; then
@@ -764,10 +783,27 @@ jobs:
           # leave an empty loop that executes nothing and moves on to verification (finding 5).
           jq -r '.plan[] | [.stack, .changeSetId] | @tsv' "$work/plan-output.json" >"$work/plan.tsv"
           [ -s "$work/plan.tsv" ] || fail change-set-failed
+          # The archive is writable by prepare until the frontend stack's BucketDeployment has
+          # read it, so the version it was approved at is checked immediately before that stack
+          # runs and again once it has finished. After the stack the check is detection only: a
+          # change is recorded as failed, known-good does not move, and the owner is told that the
+          # live site may hold unapproved content (PR #125 review, second batch, finding 4).
+          check_site_bundle() {
+            local version
+            version="$(aws s3api head-object --bucket "$bucket" --key "$site_key" \
+              --query VersionId --output text 2>/dev/null)" || version=""
+            have_value "$version" || version=""
+            jq -n --slurpfile r "$work/record.json" --arg v "$version" \
+              '{record: $r[0], observedVersionId: $v}' >"$work/site-input.json"
+            release_cli check-site-bundle --input "$work/site-input.json" --output "$work/site-output.json" \
+              || fail site-bundle-changed
+          }
           while IFS=$'\t' read -r stack change_set_id <&3; do
+            if [ "$stack" = MaxHeight-Frontend ]; then check_site_bundle; fi
             aws cloudformation execute-change-set --stack-name "$stack" \
               --change-set-name "$change_set_id" >/dev/null 2>&1 || fail change-set-failed
             aws cloudformation wait stack-update-complete --stack-name "$stack" >/dev/null 2>&1 || fail change-set-failed
+            if [ "$stack" = MaxHeight-Frontend ]; then check_site_bundle; fi
           done 3<"$work/plan.tsv"
           transition verifying '{}'
 

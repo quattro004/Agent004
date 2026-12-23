@@ -61,9 +61,14 @@
         "siteBundle": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["objectKey", "sha256"],
+          "required": ["objectKey", "versionId", "sha256"],
           "properties": {
             "objectKey": { "type": "string" },
+            "versionId": {
+              "description": "The S3 object version of the archive at preparation. The release checks that it is still the current version immediately before and after the frontend stack runs.",
+              "type": "string",
+              "minLength": 1
+            },
             "sha256": { "$ref": "#/$defs/sha256" }
           }
         },
@@ -127,7 +132,7 @@
       ]
     },
     "failureReason": {
-      "oneOf": [{ "type": "null" }, { "enum": ["change-set-failed", "verification-failed", "interrupted"] }]
+      "oneOf": [{ "type": "null" }, { "enum": ["change-set-failed", "verification-failed", "interrupted", "site-bundle-changed"] }]
     },
     "approver": { "type": ["string", "null"] },
     "confirmations": {

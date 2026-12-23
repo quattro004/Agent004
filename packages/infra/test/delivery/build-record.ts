@@ -12,7 +12,7 @@ export function buildRecord(overrides: Partial<ReleaseRecord> = {}): ReleaseReco
     classification: { class: 'routine', components: ['agent-image'], reasons: [] },
     artifacts: {
       agentImage: { digest: `sha256:${'b'.repeat(64)}`, assetHash: 'd1' },
-      siteBundle: { objectKey: 'site.zip', sha256: hex },
+      siteBundle: { objectKey: 'site.zip', versionId: 'version-approved', sha256: hex },
       entryAssets: ['index-abc123.js'],
       siteMarker: hex,
       assembly: 'releases/20261218T101500Z-abc1234/assembly/',
