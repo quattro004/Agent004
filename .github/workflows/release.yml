@@ -237,6 +237,8 @@ jobs:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           RELEASE_STORE: ${{ secrets.RELEASE_STORE }}
         run: |
+          # This step runs in packages/infra, so the lib is found from the workspace root.
+          source "$GITHUB_WORKSPACE/.github/scripts/release-lib.sh"
           stage() {
             if ! pnpm exec cdk deploy "$1" --exclusively --method prepare-change-set \
               --change-set-name "md-release-$RELEASE_ID" --role-arn "$2" \
@@ -511,11 +513,13 @@ jobs:
           aws_run "Listing the release records" s3api list-objects-v2 --bucket "$RELEASE_STORE" --prefix releases/ \
             --query "Contents[?ends_with(Key, '/record.json')].Key" --output json >"$work/record-keys.json"
           echo '[]' >"$work/records.json"
-          while IFS= read -r key; do
+          # Listed at the top level, where errexit applies, and read on fd 3 (finding 5).
+          jq -r '.[]?' "$work/record-keys.json" >"$work/record-keys.txt"
+          while IFS= read -r key <&3; do
             store_get_optional "$key" "$work/one.json" || continue
             jq -c --slurpfile r "$work/one.json" '. + [$r[0]]' "$work/records.json" >"$work/records.next"
             mv "$work/records.next" "$work/records.json"
-          done < <(jq -r '.[]?' "$work/record-keys.json")
+          done 3<"$work/record-keys.txt"
           jq -n --slurpfile records "$work/records.json" --arg own "$RELEASE_ID" \
             '{records: $records[0], ownReleaseId: $own}' >"$work/sweep-input.json"
           release_cli in-flight-runs --input "$work/sweep-input.json" --output "$work/sweep-output.json"
@@ -724,11 +728,15 @@ jobs:
           transition releasing "{\"startedAt\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}"
           # Exactly the planned change sets, by ARN, so one recreated under the same name
           # cannot be run in place of the one that was approved.
-          while IFS=$'\t' read -r stack change_set_id; do
+          # Read on fd 3, from a file written here where errexit applies: a failed jq must not
+          # leave an empty loop that executes nothing and moves on to verification (finding 5).
+          jq -r '.plan[] | [.stack, .changeSetId] | @tsv' "$work/plan-output.json" >"$work/plan.tsv"
+          [ -s "$work/plan.tsv" ] || fail change-set-failed
+          while IFS=$'\t' read -r stack change_set_id <&3; do
             aws cloudformation execute-change-set --stack-name "$stack" \
               --change-set-name "$change_set_id" >/dev/null 2>&1 || fail change-set-failed
             aws cloudformation wait stack-update-complete --stack-name "$stack" >/dev/null 2>&1 || fail change-set-failed
-          done < <(jq -r '.plan[] | [.stack, .changeSetId] | @tsv' "$work/plan-output.json")
+          done 3<"$work/plan.tsv"
           transition verifying '{}'
 
       # Step 5: verification, bounded at 15 minutes (FR-017). No spend-bearing call is made.
@@ -966,12 +974,13 @@ jobs:
           for prefix in releases/ candidates/; do
             aws_run "Listing the release records" s3api list-objects-v2 --bucket "$RELEASE_STORE" --prefix "$prefix" \
               --query "Contents[?ends_with(Key, '/record.json')].Key" --output json >"$work/record-keys.json"
-            while IFS= read -r key; do
+            jq -r '.[]?' "$work/record-keys.json" >"$work/record-keys.txt"
+            while IFS= read -r key <&3; do
               store_get_optional "$key" "$work/one.json" || continue
               jq -c --slurpfile r "$work/one.json" '. + [$r[0]]' \
                 "$work/records.json" >"$work/records.next"
               mv "$work/records.next" "$work/records.json"
-            done < <(jq -r '.[]?' "$work/record-keys.json")
+            done 3<"$work/record-keys.txt"
           done
           store_get_optional pointers/known-good.json "$work/known-good.json" || echo 'null' >"$work/known-good.json"
           store_get_optional pointers/latest-candidate.json "$work/latest.json" || echo 'null' >"$work/latest.json"
@@ -997,7 +1006,8 @@ jobs:
               exit 1
             fi
             ids='[]'
-            while IFS= read -r digest; do
+            jq -r '.[]' <<<"$batch" >"$work/batch.txt"
+            while IFS= read -r digest <&4; do
               # An image that cannot be described (already gone, or not readable) is skipped,
               # never deleted. One carrying a tag outside our prefix is not ours to delete.
               tags="$(aws ecr describe-images --repository-name "$repository" \
@@ -1005,7 +1015,7 @@ jobs:
               if jq -e '. == null or all(.[]; startswith("md-release-"))' <<<"$tags" >/dev/null; then
                 ids="$(jq -c --arg d "$digest" '. + [{imageDigest: $d}]' <<<"$ids")"
               fi
-            done < <(jq -r '.[]' <<<"$batch")
+            done 4<"$work/batch.txt"
             if [ "$ids" != '[]' ]; then
               jq -n --arg repo "$repository" --argjson ids "$ids" \
                 '{repositoryName: $repo, imageIds: $ids}' >"$work/delete.json"
