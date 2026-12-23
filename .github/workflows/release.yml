@@ -25,11 +25,22 @@ on:
 permissions:
   contents: read
 
-# Every run that prepares or releases shares one group. A run waiting for approval probably
+# Every run that can prepare or release shares one group. A run waiting for approval probably
 # holds it, so a newer merge waits behind it; correctness does not depend on that, because
-# the release job refuses a candidate that is no longer the main head.
+# the release job refuses a candidate that is no longer the main head. A group holds one
+# running and one pending run, and a newly queued run replaces the pending one. CI fires this
+# workflow for every completed run, including failed and pull-request ones, and those only
+# skip. If they shared the group, a failed CI run would silently cancel the one real candidate
+# waiting behind an approval (PR #125 review, finding 9). So a run that cannot prepare gets
+# a group of its own. Keep the condition in step with the gate job's `if:`; a dispatch from
+# another branch is refused by the gate step, so it stays out of the shared group too.
 concurrency:
-  group: max-height-production
+  group: >-
+    ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' ||
+    github.event.workflow_run.conclusion == 'success' &&
+    github.event.workflow_run.event == 'push' &&
+    github.event.workflow_run.head_repository.full_name == github.repository)
+    && 'max-height-production' || format('release-ignored-{0}', github.run_id) }}
   cancel-in-progress: false
 
 env:
@@ -395,6 +406,9 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.releasable == 'true'
     runs-on: ubuntu-latest
+    # x64 on purpose, unlike prepare: prepare is Arm64 because it builds the ARM64 agent image
+    # natively, and nothing built in this job ships, so it keeps the default runner
+    # (plan.md Target Platform; PR #125 review, minor item).
     # The owner is the only required reviewer. The job also checks who approved (FR-014).
     # deployment: false because this workflow opens and closes its own deployment, which says
     # whether the release verified; GitHub's automatic one would say "success" for a refusal
