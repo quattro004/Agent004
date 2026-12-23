@@ -1,6 +1,26 @@
+import { resolve } from 'node:path';
 import { defineConfig, loadEnv, type PluginOption } from 'vite';
 import react from '@vitejs/plugin-react';
 import { assertBuildConfig, BUILD_MARKER_FILE, buildMarker } from './src/config/buildConfig';
+import { writeReleaseMarker } from './scripts/releaseMarker';
+
+/**
+ * Writes `release.json` once the whole build, `public/` included, is on disk, so the
+ * marker hashes what the site actually serves (PR #125 review, finding 17).
+ */
+function releaseMarker(): PluginOption {
+  let dist = '';
+  return {
+    name: 'max-height-release-marker',
+    apply: 'build',
+    configResolved(config) {
+      dist = resolve(config.root, config.build.outDir);
+    },
+    writeBundle() {
+      writeReleaseMarker(dist);
+    },
+  };
+}
 
 /**
  * Fails a production build whose VITE_* configuration is incomplete, so a
@@ -27,7 +47,7 @@ function requireBuildConfig(mode: string): PluginOption {
 }
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), requireBuildConfig(mode)],
+  plugins: [react(), requireBuildConfig(mode), releaseMarker()],
   server: {
     port: 3000,
   },

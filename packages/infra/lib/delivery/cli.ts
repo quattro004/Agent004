@@ -27,6 +27,7 @@ import {
 import { renderSummary } from './sanitize.js';
 import {
   checkEntryDocuments,
+  checkReleaseMarker,
   checkRuntime,
   checkSecurity,
   checkSignedOutRuntime,
@@ -405,6 +406,7 @@ function verify(input: Json): Outcome {
   const results = [
     checkRuntime(need(input, 'runtime'), need(input, 'releasedDigest')),
     checkEntryDocuments(need(input, 'pages'), need(input, 'entryAssets')),
+    checkReleaseMarker(need(input, 'releaseMarker'), need(input, 'siteMarker')),
     checkSecurity({ headers: security.headers, redirect: security.redirect }),
     checkSignedOutRuntime(need(input, 'signedOutRuntime')),
   ];

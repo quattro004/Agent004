@@ -69,6 +69,7 @@ The exact artifacts a release deploys, retained for rollback (spec _Retained art
 | `agentImage`      | `{ digest: 'sha256:…', assetHash }`; the repository URI is not stored in the public summary                                 |
 | `siteBundle`      | `{ objectKey, sha256 }` of the BucketDeployment source archive in the bootstrap bucket                                       |
 | `entryAssets`     | File names of the hashed JS/CSS referenced by `index.html`, used by verification to prove the live site serves this build   |
+| `siteMarker`      | SHA-256 over every file the site serves, written to `release.json` by the frontend build. Verification fetches the live `release.json` and requires the same value, which also catches a release that changes only `public/` or `index.html` |
 | `assembly`        | `releases/<releaseId>/assembly/` once approved (`prepare` stages it under `candidates/<releaseId>/assembly/`), holding the Agent and Frontend templates and asset manifests only, never the Budget or Ops templates (they contain the email) |
 | `templateSha256`  | Per stack, SHA-256 of the synthesized template                                                                               |
 

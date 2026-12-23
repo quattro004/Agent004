@@ -40,7 +40,14 @@
     "artifacts": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["agentImage", "siteBundle", "entryAssets", "assembly", "templateSha256"],
+      "required": [
+        "agentImage",
+        "siteBundle",
+        "entryAssets",
+        "siteMarker",
+        "assembly",
+        "templateSha256"
+      ],
       "properties": {
         "agentImage": {
           "type": "object",
@@ -61,6 +68,10 @@
           }
         },
         "entryAssets": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "siteMarker": {
+          "description": "The hash `release.json` holds, which the frontend build computes over every file the site serves. Verify compares the live site's marker with this, so a release that changes only public/ or index.html is still told apart from the one before it.",
+          "$ref": "#/$defs/sha256"
+        },
         "assembly": { "type": "string" },
         "templateSha256": { "$ref": "#/$defs/perStackSha256" }
       }

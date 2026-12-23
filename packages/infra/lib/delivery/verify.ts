@@ -49,6 +49,39 @@ export function checkEntryDocuments(
   return check('site-entry-assets', mismatches);
 }
 
+/**
+ * Check 2b: the site serves the build this release published, not just one with the same
+ * entry assets. A hashed entry asset only changes when bundled code does, so a release
+ * that changes `public/` or `index.html` alone would pass check 2 while stale (PR #125
+ * review, finding 17). `release.json` holds a hash of every file the site serves.
+ */
+export function checkReleaseMarker(
+  response: { status: number; body: string },
+  expected: string,
+): CheckResult {
+  if (expected === '') {
+    return check('site-release-marker', ['the release record holds no site marker']);
+  }
+  if (response.status !== 200) {
+    return check('site-release-marker', [`release.json returned ${response.status}`]);
+  }
+  let served: unknown;
+  try {
+    served = JSON.parse(response.body);
+  } catch {
+    return check('site-release-marker', ['release.json is not valid JSON']);
+  }
+  const site =
+    typeof served === 'object' && served !== null && 'site' in served ? served.site : undefined;
+  if (typeof site !== 'string') {
+    return check('site-release-marker', ['release.json has no site marker']);
+  }
+  return check(
+    'site-release-marker',
+    site === expected ? [] : ["the site's release marker is not this release's"],
+  );
+}
+
 /** The headers `ResponseHeadersPolicy` in frontend-stack.ts sets on every response. */
 export const REQUIRED_HEADERS = [
   'content-security-policy',

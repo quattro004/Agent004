@@ -279,16 +279,22 @@ jobs:
           require_value "the site bundle hash" "$site_sha"
           entry="$(grep -oE '/assets/[^"]+\.(js|css)' packages/frontend/dist/index.html \
             | sed 's#^/assets/##' | sort -u | jq -R -s -c 'split("\n") | map(select(length > 0))')"
+          # The hash the build wrote into release.json over every file the site serves. Verify
+          # compares the live site's marker with it, so a release that changes only public/ or
+          # index.html is not mistaken for the previous one (PR #125 review, finding 17).
+          site_marker="$(jq -r .site packages/frontend/dist/release.json)"
+          require_value "the site marker" "$site_marker"
           agent_sha="$(template_sha256 "$assets/MaxHeight-Agent.template.json")"
           require_value "the agent template hash" "$agent_sha"
           frontend_sha="$(template_sha256 "$assets/MaxHeight-Frontend.template.json")"
           require_value "the frontend template hash" "$frontend_sha"
           jq -n --arg hash "$hash" --arg digest "$digest" --arg key "$site_key" --arg sha "$site_sha" \
-            --argjson entry "$entry" --arg assembly "releases/$RELEASE_ID/assembly/" \
+            --argjson entry "$entry" --arg marker "$site_marker" --arg assembly "releases/$RELEASE_ID/assembly/" \
             --arg agent "$agent_sha" --arg frontend "$frontend_sha" '{
               agentImage: {digest: $digest, assetHash: $hash},
               siteBundle: {objectKey: $key, sha256: $sha},
               entryAssets: $entry,
+              siteMarker: $marker,
               assembly: $assembly,
               templateSha256: {"MaxHeight-Agent": $agent, "MaxHeight-Frontend": $frontend}
             }' >"$work/artifacts.json"
@@ -666,6 +672,8 @@ jobs:
           digest="$(jq -r .artifacts.agentImage.digest "$work/record.json")"
           require_value "the released digest" "$digest"
           entry="$(jq -c .artifacts.entryAssets "$work/record.json")"
+          site_marker="$(jq -r .artifacts.siteMarker "$work/record.json")"
+          require_value "the site marker" "$site_marker"
           repository="cdk-hnb659fds-container-assets-$ACCOUNT_ID-us-west-2"
 
           # Each round runs inside `if observe`, where `set -e` is off: every step that can
@@ -673,7 +681,7 @@ jobs:
           # failed call can never be mistaken for a fresh result.
           observe() {
             local uri tag live status headers redirect code type
-            rm -f "$work/runtime.json" "$work/verify-output.json" "$work/runtime-head.txt" "$work/runtime-body.txt"
+            rm -f "$work/runtime.json" "$work/verify-output.json" "$work/runtime-head.txt" "$work/runtime-body.txt" "$work/release-marker.json"
             aws_call bedrock-agentcore-control get-agent-runtime --agent-runtime-id "$runtime_id" \
               --output json >"$work/runtime.json" || return 1
             uri="$(jq -r '.agentRuntimeArtifact.containerConfiguration.containerUri' "$work/runtime.json")" || return 1
@@ -689,6 +697,11 @@ jobs:
               pages="$(jq -c --arg p "$path" --argjson s "$status" --rawfile h "$work/page.html" \
                 '. + [{path: $p, status: $s, html: $h}]' <<<"$pages")" || return 1
             done
+            # BucketDeployment invalidates /* (frontend-stack.ts), which clears CloudFront's
+            # copy; a round that still sees the old one fails and is retried until the deadline.
+            # The query keeps any other cache from answering (PR #125 review, finding 17).
+            marker_status="$(curl -s --max-time 20 -o "$work/release-marker.json" -w '%{http_code}' \
+              "$site/release.json?cb=$(date +%s)")" || return 1
             headers="$(curl -s --max-time 20 -I "$site/" | tr -d '\r' | awk -F': ' 'NF > 1 {print tolower($1) "\t" $2}' \
               | jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {(.[0]): .[1]}) | add')" || return 1
             redirect="$(curl -s --max-time 20 -o /dev/null -w '%{http_code} %{redirect_url}' "http://${site#https://}/")" || return 1
@@ -700,12 +713,15 @@ jobs:
             type="$(sed -n 2p "$work/runtime-head.txt")"
             status="$(jq -r .status "$work/runtime.json")" || return 1
             jq -n --arg released "$digest" --arg status "$status" --arg live "$live" \
-              --argjson entry "$entry" --argjson pages "$pages" --argjson headers "$headers" \
+              --argjson entry "$entry" --arg marker "$site_marker" --argjson mstatus "$marker_status" \
+              --rawfile mbody "$work/release-marker.json" --argjson pages "$pages" --argjson headers "$headers" \
               --arg redirect "$redirect" --rawfile body "$work/runtime-body.txt" \
               --arg code "$code" --arg type "$type" '{
                 releasedDigest: $released,
                 runtime: {status: $status, imageDigest: $live},
                 entryAssets: $entry,
+                siteMarker: $marker,
+                releaseMarker: {status: $mstatus, body: $mbody},
                 pages: $pages,
                 security: {headers: $headers, redirect: {status: ($redirect | split(" ")[0] | tonumber), location: ($redirect | split(" ")[1] // null)}},
                 signedOutRuntime: {status: ($code | tonumber), contentType: $type, body: $body}

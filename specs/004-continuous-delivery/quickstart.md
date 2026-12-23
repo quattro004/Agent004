@@ -77,7 +77,7 @@ These are owner-only steps. Every AWS step uses temporary credentials in environ
 1. After two verified releases, dispatch `action: rollback`, `rollback_to: <first release ID>`.
 2. Approve. Confirm:
    - No build step ran.
-   - The live site serves the first release's entry assets.
+   - The live site serves the first release's entry assets and its release marker.
    - Verification passed.
    - A new rollback record exists.
 3. Confirm the allowlist, the spend ledger and `CONTROL#HALT` are unchanged (SC-007).

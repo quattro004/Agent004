@@ -29,6 +29,7 @@ function record(overrides: Partial<ReleaseRecord> = {}): ReleaseRecord {
       agentImage: { digest, assetHash: 'd1' },
       siteBundle: { objectKey: 'site.zip', sha256: hex },
       entryAssets: ['index-abc123.js'],
+      siteMarker: hex,
       assembly: 'releases/20261218T101500Z-abc1234/assembly/',
       templateSha256: { 'MaxHeight-Agent': hex, 'MaxHeight-Frontend': hex },
     },
@@ -291,6 +292,14 @@ describe('record validation against release-record.schema.json', () => {
     expect(validateRecord({ ...record(), ...overrides }).length).toBeGreaterThan(0);
   });
 
+  test('the artifacts must carry the site marker verify compares the live site against', () => {
+    const { siteMarker: _marker, ...withoutMarker } = record().artifacts;
+
+    expect(validateRecord({ ...record(), artifacts: withoutMarker })).toContainEqual(
+      expect.stringContaining('siteMarker'),
+    );
+  });
+
   test('a rollback must name its target', () => {
     expect(validateRecord(record({ kind: 'rollback' }))).toContainEqual(
       expect.stringContaining('rollbackOf'),
@@ -362,6 +371,8 @@ describe('record validation against release-record.schema.json', () => {
       { artifacts: { ...valid.artifacts, siteBundle: { sha256: hex } } },
     ],
     ['an extra artifacts field', { artifacts: { ...valid.artifacts, extra: 1 } }],
+    ['a site marker that is not a sha256', { artifacts: { ...valid.artifacts, siteMarker: 'x' } }],
+    ['an unanchored site marker', { artifacts: { ...valid.artifacts, siteMarker: `${hex}\n--x` } }],
     [
       'a template hash that is not a sha256',
       {

@@ -62,6 +62,7 @@ export interface ReleaseRecord {
     agentImage: { digest: string; assetHash: string };
     siteBundle: { objectKey: string; sha256: string };
     entryAssets: string[];
+    siteMarker: string;
     assembly: string;
     templateSha256: PerStack<string>;
   };
@@ -377,6 +378,7 @@ function validateArtifacts(value: unknown): string[] {
     'agentImage',
     'siteBundle',
     'entryAssets',
+    'siteMarker',
     'assembly',
     'templateSha256',
   ]);
@@ -420,6 +422,9 @@ function validateArtifacts(value: unknown): string[] {
     )
   ) {
     errors.push('artifacts.entryAssets must list at least one asset');
+  }
+  if (has(value, 'siteMarker') && !(isString(value.siteMarker) && SHA256.test(value.siteMarker))) {
+    errors.push('artifacts.siteMarker must be a sha256');
   }
   if (has(value, 'assembly') && !isString(value.assembly)) {
     errors.push('artifacts.assembly must be a string');

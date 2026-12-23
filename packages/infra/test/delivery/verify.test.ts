@@ -2,6 +2,7 @@ import {
   REQUIRED_HEADERS,
   SITE_PATHS,
   checkEntryDocuments,
+  checkReleaseMarker,
   checkRuntime,
   checkSecurity,
   checkSignedOutRuntime,
@@ -83,6 +84,47 @@ describe('verify check 2: the site serves this release', () => {
 
   test('an empty manifest cannot prove anything', () => {
     expect(checkEntryDocuments(good, []).result).toBe('fail');
+  });
+});
+
+describe('verify check 2b: the site serves the approved build (PR #125 review, finding 17)', () => {
+  const expected = 'e'.repeat(64);
+  const served = (site: string) => ({ status: 200, body: JSON.stringify({ site }) });
+
+  test('the marker the record holds passes', () => {
+    expect(checkReleaseMarker(served(expected), expected)).toEqual({
+      name: 'site-release-marker',
+      result: 'pass',
+      mismatches: [],
+    });
+  });
+
+  test('a stale site fails even when its entry assets match', () => {
+    const entryAssets = ['index-abc123.js'];
+    const pages = SITE_PATHS.map((path) => ({
+      path,
+      status: 200,
+      html: '<script src="/assets/index-abc123.js"></script>',
+    }));
+
+    expect(checkEntryDocuments(pages, entryAssets).result).toBe('pass');
+    expect(checkReleaseMarker(served('f'.repeat(64)), expected)).toEqual({
+      name: 'site-release-marker',
+      result: 'fail',
+      mismatches: ["the site's release marker is not this release's"],
+    });
+  });
+
+  test.each([
+    ['a missing marker', { status: 404, body: '<html>' }, 'release.json returned 404'],
+    ['a body that is not JSON', { status: 200, body: '<html>' }, 'release.json is not valid JSON'],
+    ['a marker with no site', { status: 200, body: '{}' }, 'release.json has no site marker'],
+  ])('%s fails', (_name, response, mismatch) => {
+    expect(checkReleaseMarker(response, expected).mismatches).toEqual([mismatch]);
+  });
+
+  test('a record with no marker cannot prove anything', () => {
+    expect(checkReleaseMarker(served(expected), '').result).toBe('fail');
   });
 });
 

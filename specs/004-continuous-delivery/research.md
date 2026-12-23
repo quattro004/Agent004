@@ -126,7 +126,7 @@ Input: [`docs/continuous-delivery-plan.md`](../../docs/continuous-delivery-plan.
 
 - **Decision**: Verification steps inside the `release` job, after every release and rollback, bounded by the confirmed 15-minute window. They are steps rather than a separate job because every job that uses the protected `production` environment needs its own approval. They check:
   1. The runtime status is `READY` and its image URI equals the released digest.
-  2. `https://<site>/`, `/privacy` and `/auth/callback` return the released entry document (the asset file names match the release manifest).
+  2. `https://<site>/`, `/privacy` and `/auth/callback` return the released entry document (the asset file names match the release manifest), and `https://<site>/release.json` holds the release's site marker. The marker is a hash over every file the site serves, which the frontend build writes and the record keeps as `artifacts.siteMarker`. Entry hashes alone cannot tell apart two releases that differ only in `public/` or `index.html`; a hash of the content can, and it does not change for a release that changes nothing, so a docs-only commit stays a no-op (PR #125 review, finding 17). BucketDeployment invalidates `/*` (`frontend-stack.ts`), so CloudFront does not keep serving the old marker; a round that still sees one fails and is retried until the deadline. Whether the invalidation lands within the window is confirmed at the pilot.
   3. The security headers and HTTP→HTTPS redirect are in place.
   4. A signed-out runtime request is refused with an authorization error, not HTML.
   5. A headless-browser load of the site shows no failed asset request or startup error.

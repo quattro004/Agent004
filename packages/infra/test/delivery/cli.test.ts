@@ -738,6 +738,8 @@ describe('delivery CLI: verify', () => {
     releasedDigest: digest(1),
     runtime: { status: 'READY', imageDigest: digest(1) },
     entryAssets: ['index-abc123.js'],
+    siteMarker: 'e'.repeat(64),
+    releaseMarker: { status: 200, body: JSON.stringify({ site: 'e'.repeat(64) }) },
     pages: ['/', '/privacy', '/auth/callback'].map((path) => ({
       path,
       status: 200,
@@ -756,7 +758,7 @@ describe('delivery CLI: verify', () => {
     signedOutRuntime: { status: 403, contentType: 'application/json', body: '{}' },
   };
 
-  test('all four checks passing exits zero', () => {
+  test('all five checks passing exits zero', () => {
     const h = harness({ 'in.json': passing });
 
     expect(h.run('verify', '--input', 'in.json')).toBe(0);
@@ -765,9 +767,24 @@ describe('delivery CLI: verify', () => {
       checks: [
         { name: 'runtime', result: 'pass' },
         { name: 'site-entry-assets', result: 'pass' },
+        { name: 'site-release-marker', result: 'pass' },
         { name: 'security', result: 'pass' },
         { name: 'signed-out-runtime', result: 'pass' },
       ],
+    });
+  });
+
+  test('a site whose entry assets match but whose release marker is stale fails', () => {
+    const h = harness({
+      'in.json': {
+        ...passing,
+        releaseMarker: { status: 200, body: JSON.stringify({ site: 'f'.repeat(64) }) },
+      },
+    });
+
+    expect(h.run('verify', '--input', 'in.json')).toBe(1);
+    expect(h.out().mismatches).toEqual({
+      'site-release-marker': ["the site's release marker is not this release's"],
     });
   });
 

@@ -14,6 +14,7 @@ export function buildRecord(overrides: Partial<ReleaseRecord> = {}): ReleaseReco
       agentImage: { digest: `sha256:${'b'.repeat(64)}`, assetHash: 'd1' },
       siteBundle: { objectKey: 'site.zip', sha256: hex },
       entryAssets: ['index-abc123.js'],
+      siteMarker: hex,
       assembly: 'releases/20261218T101500Z-abc1234/assembly/',
       templateSha256: { 'MaxHeight-Agent': hex, 'MaxHeight-Frontend': hex },
     },
