@@ -522,14 +522,14 @@ jobs:
               fi
             done
             jq .record "$work/check-output.json" >"$work/record.json"
-            store_put "releases/$RELEASE_ID/record.json" "$work/record.json"
+            record_put "$work/record.json"
             put_summary "$work/record.json"
             echo "proceed=true" >>"$GITHUB_OUTPUT"
           else
             # A refusal is a decision, not a broken build: record it and stop without executing.
             if [ -s "$work/check-output.json" ]; then
               jq .record "$work/check-output.json" >"$work/record.json"
-              store_put "releases/$RELEASE_ID/record.json" "$work/record.json"
+              record_put "$work/record.json"
               put_summary "$work/record.json"
               echo "proceed=false" >>"$GITHUB_OUTPUT"
             else
@@ -570,8 +570,7 @@ jobs:
               '{record: $r[0], to: "failed", patch: {failureReason: $reason, endedAt: $at}}' >"$work/fail-input.json"
             release_cli record --input "$work/fail-input.json" --output "$work/fail-output.json"
             jq .record "$work/fail-output.json" >"$work/record.json"
-            store_get_optional "releases/$RELEASE_ID/record.json" "$work/discard.json"
-            store_put "releases/$RELEASE_ID/record.json" "$work/record.json" "$STORE_ETAG"
+            record_put "$work/record.json"
             put_summary "$work/record.json"
             exit 1
           }
@@ -580,8 +579,7 @@ jobs:
               '{record: $r[0], to: $to, patch: $patch}' >"$work/step-input.json"
             release_cli record --input "$work/step-input.json" --output "$work/step-output.json"
             jq .record "$work/step-output.json" >"$work/record.json"
-            store_get_optional "releases/$RELEASE_ID/record.json" "$work/discard.json"
-            store_put "releases/$RELEASE_ID/record.json" "$work/record.json" "$STORE_ETAG"
+            record_put "$work/record.json"
           }
 
           # What is there now, observed read-only. The decision is the CLI's (finding 5): a
@@ -619,8 +617,7 @@ jobs:
             # A refusal is recorded, and the run stops without having touched production.
             if [ -s "$work/plan-output.json" ]; then
               jq .record "$work/plan-output.json" >"$work/record.json"
-              store_get_optional "releases/$RELEASE_ID/record.json" "$work/discard.json"
-              store_put "releases/$RELEASE_ID/record.json" "$work/record.json" "$STORE_ETAG"
+              record_put "$work/record.json"
               put_summary "$work/record.json"
               echo "The approved release is no longer what was approved; nothing was executed." >&2
             else
@@ -755,8 +752,7 @@ jobs:
           source .github/scripts/release-lib.sh
           work="$RUNNER_TEMP/release"
           now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          store_get_optional "releases/$RELEASE_ID/record.json" "$work/record.json"
-          etag="$STORE_ETAG"
+          record_get "$work/record.json"
           # A verification that never finished (the step was cut off) is recorded as a timeout.
           if [ ! -s "$work/verification.json" ]; then
             echo '{"result":"timeout","checks":[]}' >"$work/verification.json"
@@ -773,7 +769,7 @@ jobs:
             fi
             release_cli record --input "$work/outcome-input.json" --output "$work/outcome.json"
             jq .record "$work/outcome.json" >"$work/record.json"
-            store_put "releases/$RELEASE_ID/record.json" "$work/record.json" "$etag"
+            record_put "$work/record.json"
             jq .knownGood "$work/outcome.json" >"$work/known-good.next.json"
             store_put pointers/known-good.json "$work/known-good.next.json" "$pointer_etag"
           else
@@ -782,7 +778,7 @@ jobs:
               >"$work/outcome-input.json"
             release_cli record --input "$work/outcome-input.json" --output "$work/outcome.json"
             jq .record "$work/outcome.json" >"$work/record.json"
-            store_put "releases/$RELEASE_ID/record.json" "$work/record.json" "$etag"
+            record_put "$work/record.json"
           fi
           put_summary "$work/record.json"
 
@@ -795,8 +791,7 @@ jobs:
         run: |
           source .github/scripts/release-lib.sh
           work="$RUNNER_TEMP/release"
-          store_get_optional "releases/$RELEASE_ID/record.json" "$work/settle.json" || exit 0
-          etag="$STORE_ETAG"
+          record_get "$work/settle.json" || exit 0
           state="$(jq -r .state "$work/settle.json")"
           now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           case "$state" in
@@ -812,7 +807,7 @@ jobs:
           esac
           release_cli record --input "$work/settle-input.json" --output "$work/settle-output.json"
           jq .record "$work/settle-output.json" >"$work/settle-record.json"
-          store_put "releases/$RELEASE_ID/record.json" "$work/settle-record.json" "$etag"
+          record_put "$work/settle-record.json"
           put_summary "$work/settle-record.json"
 
       - name: Close the GitHub deployment

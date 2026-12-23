@@ -72,12 +72,40 @@ store_get_optional() {
 
 # store_put <key> <file> [etag]: with an etag the write succeeds only if the object is
 # unchanged since it was read (S3 conditional write); without one, only if it is new.
+# Sets STORE_ETAG to the ETag of the object just written, so the next conditional write can
+# chain on it (record_put).
 store_put() {
-  local condition=(--if-none-match '*')
+  local condition=(--if-none-match '*') etag
   if [ -n "${3:-}" ]; then condition=(--if-match "$3"); fi
-  if ! aws s3api put-object --bucket "$RELEASE_STORE" --key "$1" --body "$2" \
-    --content-type application/json "${condition[@]}" >/dev/null 2>&1; then
+  if ! etag="$(aws s3api put-object --bucket "$RELEASE_STORE" --key "$1" --body "$2" \
+    --content-type application/json "${condition[@]}" --query ETag --output text 2>/dev/null)"; then
     echo "Writing a release store object failed (a concurrent run may have won)." >&2
+    exit 1
+  fi
+  require_value "the ETag of the object just written" "$etag"
+  STORE_ETAG="$etag"
+}
+
+# record_put <file>: writes this run's record at releases/<id>/record.json. The first write is
+# create-only; every later one is conditional on the ETag this run's previous write returned,
+# never on a fresh read. Re-reading only to fetch an ETag would pick up another writer's
+# change and then overwrite it, which defeats the conditional write (PR #125 review, finding 4).
+record_put() {
+  local etag_file="$RUNNER_TEMP/record.etag" etag=""
+  if [ -s "$etag_file" ]; then etag="$(cat "$etag_file")"; fi
+  store_put "releases/$RELEASE_ID/record.json" "$1" "$etag"
+  printf '%s' "$STORE_ETAG" >"$etag_file"
+}
+
+# record_get <file>: reads this run's record, and stops the job unless it is the object this
+# run last wrote, so a later step never builds on, and then replaces, a record someone else changed.
+# Returns 1 when there is no record (nothing was written yet).
+record_get() {
+  local want=""
+  if [ -s "$RUNNER_TEMP/record.etag" ]; then want="$(cat "$RUNNER_TEMP/record.etag")"; fi
+  store_get_optional "releases/$RELEASE_ID/record.json" "$1" || return 1
+  if [ -z "$want" ] || [ "$STORE_ETAG" != "$want" ]; then
+    echo "The release record is not the one this run last wrote (a concurrent run may have won)." >&2
     exit 1
   fi
 }

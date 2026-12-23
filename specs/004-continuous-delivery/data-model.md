@@ -8,7 +8,7 @@ All delivery state lives in the private release store, an S3 bucket in `MaxHeigh
 
 ### ReleaseRecord
 
-One per release attempt: a forward release from a candidate, or a rollback. `prepare` stores it at `candidates/<releaseId>/record.json`; `release` stores what it decides at `releases/<releaseId>/record.json`, which is the record every later read uses.
+One per release attempt: a forward release from a candidate, or a rollback. `prepare` stores it at `candidates/<releaseId>/record.json`; `release` stores what it decides at `releases/<releaseId>/record.json`, which is the record every later read uses. The first write is create-only, and every later write in the run is conditional on the ETag the run's previous write returned, never on a fresh read, so a record changed by anyone else stops the run instead of being overwritten.
 
 | Field                | Type                                                     | Rule                                                                                                                                                         |
 | -------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
