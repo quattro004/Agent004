@@ -397,6 +397,28 @@ function planExecute(input: Json): Outcome {
   const observed = need<Json>(input, 'observed');
   const { components } = record.classification;
 
+  // The check's freshness reads are followed by archiving and template reads, so a merge or a
+  // newer candidate can land before this point. Everything here is read again, last (PR #125
+  // review, second batch, finding 3). A window remains between this read and the change set
+  // starting; CloudFormation executes a change set that was created from the approved template.
+  const freshness = checkFreshness({
+    kind: record.kind,
+    releaseId: record.releaseId,
+    commit: record.commit,
+    baseline: record.baseline,
+    latestCandidate: optionalPointer<{ releaseId: string; commit: string }>(
+      input,
+      'latestCandidate',
+      validateLatestCandidate,
+    ),
+    mainHead: typeof input.mainHead === 'string' ? input.mainHead : null,
+    currentBaseline: need<ReleaseRecord['baseline']>(input, 'currentBaseline'),
+    missingChangeSets: [],
+  });
+  if (!freshness.fresh) {
+    return refuseRecord(record, 'refused', freshness.reason, freshness.details);
+  }
+
   const stale: string[] = [];
   const plan: { stack: StackName; changeSetId: string }[] = [];
   for (const [component, stack] of COMPONENT_STACKS) {

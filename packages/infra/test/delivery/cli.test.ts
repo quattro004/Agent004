@@ -517,11 +517,78 @@ describe('delivery CLI: plan-execute', () => {
         agentImageDigest: record.artifacts.agentImage.digest,
         siteBundleSha256: record.artifacts.siteBundle.sha256,
       },
+      // Read again just before executing: the candidate is still the latest and the main head,
+      // and production is as it was at preparation.
+      latestCandidate: {
+        releaseId: record.releaseId,
+        commit: record.commit,
+        preparedAt: record.preparedAt,
+      },
+      mainHead: record.commit,
+      currentBaseline: record.baseline,
       ...overrides,
     };
   }
 
   const refusedDetails = (h: ReturnType<typeof harness>) => h.out().refused.details;
+
+  // PR #125 review, second batch, finding 3: archiving and the template reads run after the
+  // check's freshness reads, and a merge or a newer candidate in that window was invisible to
+  // `plan-execute`, so a superseded candidate could still execute.
+  describe('refuses a candidate that went out of date since the check', () => {
+    function expectRefused(h: ReturnType<typeof harness>, reason: string, details: string[]) {
+      expect(h.run('plan-execute', '--input', 'in.json')).toBe(1);
+      expect(h.out().refused).toEqual({ reason, details });
+      expect(h.out().record).toMatchObject({ state: 'refused', refusal: { reason } });
+      expect(h.out().plan).toBeUndefined();
+      expect(validateRecord(h.out().record)).toEqual([]);
+    }
+
+    test('a merge landed on main', () => {
+      const h = harness({ 'in.json': planInput({ mainHead: 'f'.repeat(40) }) });
+
+      expectRefused(h, 'superseded', ['the candidate is no longer the main head']);
+    });
+
+    test('a newer candidate was prepared', () => {
+      const h = harness({
+        'in.json': planInput({
+          latestCandidate: {
+            releaseId: '20261218T120000Z-fffffff',
+            commit: 'f'.repeat(40),
+            preparedAt: '2026-12-18T12:00:00Z',
+          },
+        }),
+      });
+
+      expectRefused(h, 'superseded', ['a newer candidate has been prepared']);
+    });
+
+    test('the main head could not be read', () => {
+      const h = harness({ 'in.json': planInput({ mainHead: undefined }) });
+
+      expectRefused(h, 'superseded', ['the main head could not be read']);
+    });
+
+    test('production changed under the candidate', () => {
+      const { currentBaseline } = planInput() as {
+        currentBaseline: { stackStatus: Record<string, string> };
+      };
+      const h = harness({
+        'in.json': planInput({
+          currentBaseline: {
+            ...currentBaseline,
+            stackStatus: {
+              ...currentBaseline.stackStatus,
+              'MaxHeight-Agent': 'UPDATE_ROLLBACK_COMPLETE',
+            },
+          },
+        }),
+      });
+
+      expectRefused(h, 'stale', ['MaxHeight-Agent: stack status changed']);
+    });
+  });
 
   test('plans only the stacks the record releases, by change set ID', () => {
     const h = harness({ 'in.json': planInput() });

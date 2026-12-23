@@ -726,10 +726,23 @@ jobs:
             --image-ids "imageTag=md-release-$asset_hash" --query 'imageDetails[0].imageDigest' \
             --output text 2>/dev/null)" || observed_digest=""
           observed_site_sha="$(aws s3 cp "s3://$bucket/$site_key" - 2>/dev/null | sha256sum | cut -d' ' -f1)" || observed_site_sha=""
+          # Read last, after the slow archive and artifact reads, so a merge or a newer candidate
+          # that landed during them is seen (PR #125 review, second batch, finding 3). These reads
+          # run at the top level: a failure stops the step before anything is executed.
+          known_id=""
+          if store_get_optional pointers/known-good.json "$work/known-good.json"; then
+            known_id="$(jq -r .current "$work/known-good.json")"
+          fi
+          store_get_optional pointers/latest-candidate.json "$work/latest.json" || echo 'null' >"$work/latest.json"
+          read_baseline "$known_id" >"$work/baseline.json"
+          main_head="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          require_value "the main head" "$main_head"
           jq -n --slurpfile record "$work/record.json" --argjson changeSets "$change_sets" \
-            --argjson expected "$EXPECTED_CHANGE_SET_IDS" --arg digest "$observed_digest" --arg siteSha "$observed_site_sha" '{
+            --argjson expected "$EXPECTED_CHANGE_SET_IDS" --arg digest "$observed_digest" --arg siteSha "$observed_site_sha" \
+            --slurpfile latest "$work/latest.json" --slurpfile baseline "$work/baseline.json" --arg head "$main_head" '{
               record: $record[0], changeSets: $changeSets, expectedChangeSetIds: $expected,
-              observed: {agentImageDigest: $digest, siteBundleSha256: $siteSha}
+              observed: {agentImageDigest: $digest, siteBundleSha256: $siteSha},
+              latestCandidate: $latest[0], mainHead: $head, currentBaseline: $baseline[0]
             }' >"$work/plan-input.json"
           if ! release_cli plan-execute --input "$work/plan-input.json" --output "$work/plan-output.json"; then
             # A refusal is recorded, and the run stops without having touched production.
