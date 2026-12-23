@@ -976,6 +976,7 @@ describe('delivery CLI: cleanup', () => {
     }),
   );
   const cleanupInput = (overrides: Record<string, unknown> = {}) => ({
+    images: [1, 2, 3].map((n) => ({ imageDigest: digest(n), imageTags: [`md-release-h${n}`] })),
     records,
     knownGood: { current: records[2].releaseId, history: [records[2].releaseId] },
     latestCandidate: null,
@@ -988,6 +989,37 @@ describe('delivery CLI: cleanup', () => {
 
     expect(h.run('cleanup', '--input', 'in.json')).toBe(0);
     expect(h.out()).toEqual({ digests: [digest(1), digest(2)] });
+  });
+
+  // PR #125 review, second batch, findings 6 and 10: a record cannot make an image deletable.
+  test('deletes only release-tagged images from the listing, whatever a record names', () => {
+    const h = harness({
+      'in.json': cleanupInput({
+        images: [
+          { imageDigest: digest(1), imageTags: ['md-release-h1'] },
+          { imageDigest: digest(2), imageTags: null },
+          { imageDigest: digest(4), imageTags: ['md-release-orphan'] },
+        ],
+      }),
+    });
+
+    expect(h.run('cleanup', '--input', 'in.json')).toBe(0);
+    expect(h.out()).toEqual({ digests: [digest(1), digest(4)] });
+  });
+
+  test.each([
+    ['images that are not a list', { images: 'nope' }],
+    ['an image that is not an object', { images: [null] }],
+    [
+      'an image whose tags are not a list',
+      { images: [{ imageDigest: digest(1), imageTags: 'x' }] },
+    ],
+    ['an image tag that is not a string', { images: [{ imageDigest: digest(1), imageTags: [1] }] }],
+  ])('exits 2 for %s', (_name, overrides) => {
+    const h = harness({ 'in.json': cleanupInput(overrides) });
+
+    expect(h.run('cleanup', '--input', 'in.json')).toBe(2);
+    expect(h.stdout()).toBe('');
   });
 
   test('exits 1 rather than guess when the known-good pointer is missing', () => {

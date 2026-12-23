@@ -1,8 +1,13 @@
 /**
  * Which ECR image digests may be deleted after a verified release (research
- * R10). The caller passes only our own release records, never the
- * repository's contents, so an image this pipeline never recorded (a manual
- * deploy, another CDK app sharing the bootstrap repository) cannot be named.
+ * R10). The repository listing is the only thing that can make an image
+ * deletable, and only when every tag on it starts with the release prefix: an
+ * untagged image, or one tagged by a manual deploy or another CDK app sharing
+ * the bootstrap repository, is never named. Release records are evidence of
+ * what to keep, never of what to delete, because the prepare role writes the
+ * candidate records and could name any digest in one (PR #125 review, second
+ * batch, finding 6). Listing the repository also reclaims an image staged by a
+ * run that failed before it wrote a record (finding 10).
  */
 
 import { IN_FLIGHT_STATES, type KnownGood, type ReleaseRecord } from './record.js';
@@ -10,7 +15,18 @@ import { IN_FLIGHT_STATES, type KnownGood, type ReleaseRecord } from './record.j
 /** The only shape that may reach `aws ecr batch-delete-image` (S2). */
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 
+/** The only tag prefix the release pipeline publishes under (`delivery-stack.ts`). */
+const RELEASE_TAG_PREFIX = 'md-release-';
+
+export interface RepositoryImage {
+  imageDigest: string;
+  /** Null or empty when the image is untagged. */
+  imageTags: readonly string[] | null;
+}
+
 export interface CleanupInput {
+  /** Every image in the bootstrap repository, as `aws ecr describe-images` lists them. */
+  images: readonly RepositoryImage[];
   records: readonly (Pick<ReleaseRecord, 'releaseId' | 'artifacts'> &
     Partial<Pick<ReleaseRecord, 'state'>>)[];
   knownGood: KnownGood | null;
@@ -47,8 +63,14 @@ export function computeDeleteSet(input: CleanupInput): string[] {
     }
   }
 
-  const doomed = input.records
-    .map((record) => record.artifacts.agentImage.digest)
+  const doomed = input.images
+    .filter(
+      (image) =>
+        Array.isArray(image.imageTags) &&
+        image.imageTags.length > 0 &&
+        image.imageTags.every((tag) => tag.startsWith(RELEASE_TAG_PREFIX)),
+    )
+    .map((image) => anchored(image.imageDigest))
     .filter((digest) => !keptDigests.has(digest));
   return [...new Set(doomed)].sort();
 }

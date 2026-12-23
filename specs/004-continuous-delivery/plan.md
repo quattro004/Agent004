@@ -130,7 +130,7 @@ packages/infra/
 │       ├── drift.ts                # live runtime env vs template literals
 │       ├── freshness.ts            # latest-candidate and baseline checks
 │       ├── record.ts               # ReleaseRecord transitions and known-good pointer rules
-│       ├── cleanup.ts              # ECR keep set / delete set from release records (research R10)
+│       ├── cleanup.ts              # ECR keep set (from release records) / delete set (from the repository listing) (research R10)
 │       ├── sanitize.ts             # public job-summary rendering
 │       └── cli.ts                  # thin entry: prepare | check-release | record | summary
 └── test/

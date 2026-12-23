@@ -64,7 +64,7 @@ All statements are Region-scoped to `us-west-2` (`aws:RequestedRegion`) unless t
 
 - The bootstrap template (CDK CLI 2.1149.0) creates the repository with `ImageTagMutability: IMMUTABLE`, so an existing tag cannot be overwritten. The owner must verify this once: `aws ecr describe-repositories --repository-names cdk-hnb659fds-container-assets-<account>-us-west-2 --query 'repositories[0].imageTagMutability'` must print `IMMUTABLE` (quickstart step 1). If it prints `MUTABLE`, re-bootstrap with a current CLI before the pilot.
 - A new, unrecognized tag can still be added, but nothing deploys an image by a tag it was not told about: the released runtime is pinned by the asset hash in the template `prepare` stages, and `release` verifies the live runtime image against the digest in the owner-approved record.
-- Cleanup deletes only images whose every tag starts with `md-release-` and whose digest is in a validated record.
+- Cleanup deletes only images whose every tag starts with `md-release-`, found by listing the repository (`ecr:DescribeImages`, already granted) and not in the keep set. A record names an image to keep, never one to delete, because the prepare role writes the candidate records.
 
 ## Accepted exception to property 2 (R5)
 

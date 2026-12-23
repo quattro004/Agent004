@@ -532,7 +532,25 @@ function cleanup(input: Json): Outcome {
   if (!Array.isArray(records)) throw new UsageError('"records" must be a list');
   // Each stored record is validated in full before any digest in it can reach a delete (S2).
   const validRecords = records.map((record) => validated(record as ReleaseRecord));
+  const images = need<unknown[]>(input, 'images');
+  if (!Array.isArray(images)) throw new UsageError('"images" must be a list');
+  for (const image of images) {
+    const tags = (image as { imageTags?: unknown } | null)?.imageTags;
+    if (
+      typeof image !== 'object' ||
+      image === null ||
+      (tags !== null &&
+        tags !== undefined &&
+        !(Array.isArray(tags) && tags.every((tag) => typeof tag === 'string')))
+    ) {
+      throw new UsageError('"images" must be a list of repository images');
+    }
+  }
   const digests = computeDeleteSet({
+    images: images.map((image) => {
+      const { imageDigest, imageTags } = image as { imageDigest: string; imageTags?: string[] };
+      return { imageDigest, imageTags: imageTags ?? null };
+    }),
     records: validRecords,
     knownGood: optionalPointer<KnownGood>(input, 'knownGood', validateKnownGood),
     latestCandidate: optionalPointer<{ releaseId: string }>(

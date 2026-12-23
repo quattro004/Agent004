@@ -1022,22 +1022,25 @@ jobs:
           echo "Verification did not pass; see the release summary." >&2
           exit 1
 
-      # Cleanup (research R10): only digests recorded in our own release records, and never
-      # one in the keep set. Every stored record is validated in full by the CLI before any
-      # digest in it is used, each digest is checked again here against the sha256 form, and
-      # the delete request is built as JSON, never as an expanded shell word list. Only images
-      # whose tags all start with the release prefix are deleted (S1). A failure here fails
-      # the run; the release stays verified.
+      # Cleanup (research R10): the candidates are the images in the repository whose tags all
+      # start with the release prefix, minus the keep set. Release records only ever add to the
+      # keep set. A candidates/ record is written by the prepare role, so it is not evidence
+      # that an image is ours to delete (PR #125 review, second batch, finding 6); and listing
+      # the repository is what reclaims an image staged by a run that failed before it wrote a
+      # record (finding 10). Every stored record is validated in full by the CLI, each digest is
+      # checked again here against the sha256 form, and the delete request is built as JSON,
+      # never as an expanded shell word list. A failure here fails the run; the release stays
+      # verified. No run can stage while this one cleans: prepare and release share one
+      # concurrency group and a later run waits for this one.
       - name: Clean up old agent images
         if: steps.verify.outputs.result == 'pass'
         run: |
           source .github/scripts/release-lib.sh
           work="$RUNNER_TEMP/release"
           repository="cdk-hnb659fds-container-assets-$ACCOUNT_ID-us-west-2"
-          # Approved records live under releases/; candidates that were never released live under
-          # candidates/ and are the only way their images are ever reclaimed. A candidates/ record
-          # is written by prepare, so it can only add a digest to what may be deleted: the keep
-          # set still protects every kept or in-flight digest whichever record names it.
+          # Approved records live under releases/ and candidates that were never released under
+          # candidates/. Both only protect: the keep set covers every kept or in-flight digest
+          # whichever record names it, and neither can make an image deletable.
           echo '[]' >"$work/records.json"
           for prefix in releases/ candidates/; do
             aws_run "Listing the release records" s3api list-objects-v2 --bucket "$RELEASE_STORE" --prefix "$prefix" \
@@ -1054,9 +1057,14 @@ jobs:
           store_get_optional pointers/latest-candidate.json "$work/latest.json" || echo 'null' >"$work/latest.json"
           deployed="$(jq -r .artifacts.agentImage.digest "$work/record.json")"
           require_value "the deployed digest" "$deployed"
-          jq -n --slurpfile records "$work/records.json" --slurpfile known "$work/known-good.json" \
-            --slurpfile latest "$work/latest.json" --arg deployed "$deployed" '{
-              records: $records[0], knownGood: $known[0], latestCandidate: $latest[0], deployedDigest: $deployed
+          # The listing is the one source of what may be deleted. A failed or empty read stops
+          # the step: cleanup never proceeds on a guess about what the repository holds.
+          aws_run "Listing the repository images" ecr describe-images --repository-name "$repository" \
+            --query 'imageDetails[].{imageDigest: imageDigest, imageTags: imageTags}' --output json >"$work/images.json"
+          jq -e 'type == "array"' "$work/images.json" >/dev/null || { echo "The repository listing was not a list." >&2; exit 1; }
+          jq -n --slurpfile images "$work/images.json" --slurpfile records "$work/records.json" \
+            --slurpfile known "$work/known-good.json" --slurpfile latest "$work/latest.json" --arg deployed "$deployed" '{
+              images: $images[0], records: $records[0], knownGood: $known[0], latestCandidate: $latest[0], deployedDigest: $deployed
             }' >"$work/cleanup-input.json"
           release_cli cleanup --input "$work/cleanup-input.json" --output "$work/cleanup-output.json"
 
