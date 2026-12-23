@@ -31,6 +31,7 @@ import {
   checkRuntime,
   checkSecurity,
   checkSignedOutRuntime,
+  signedOutRuntimeUrl,
   summarize,
 } from './verify.js';
 
@@ -53,6 +54,7 @@ const COMMANDS = [
   'record',
   'summary',
   'verify',
+  'probe-url',
   'cleanup',
   'check-aws-cli',
 ] as const;
@@ -158,6 +160,7 @@ const HANDLERS: Record<Command, (input: Json, io: CliIo) => Outcome> = {
   record: recordCommand,
   summary,
   verify,
+  'probe-url': probeUrl,
   cleanup,
   'check-aws-cli': checkAwsCli,
 };
@@ -418,6 +421,17 @@ function verify(input: Json): Outcome {
     ok: verification.result === 'pass',
     result: { verification, ...(verification.result === 'pass' ? {} : { mismatches }) },
   };
+}
+
+function probeUrl(input: Json): Outcome {
+  const siteUrl = need<string>(input, 'siteUrl');
+  const runtimeArn = need<string>(input, 'runtimeArn');
+  try {
+    return { ok: true, result: { url: signedOutRuntimeUrl(siteUrl, runtimeArn) } };
+  } catch (error) {
+    // A refusal here is bad input, not a failed check; the message names no value.
+    throw new UsageError(error instanceof Error ? error.message : 'The probe URL was refused');
+  }
 }
 
 function cleanup(input: Json): Outcome {

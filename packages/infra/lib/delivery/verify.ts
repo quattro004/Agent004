@@ -128,6 +128,20 @@ export function checkSignedOutRuntime(response: {
   return check('signed-out-runtime', mismatches);
 }
 
+/**
+ * Where the signed-out probe goes: the site's `/runtimes/*` route, which is the
+ * path browsers use (`useAgentStream.ts: buildInvocationPath`), so a broken
+ * CloudFront route or origin policy fails verification. Probing AgentCore
+ * directly would pass while every visitor got an error. Refuses rather than
+ * probing a URL it cannot stand behind; the messages never echo the input.
+ */
+export function signedOutRuntimeUrl(siteUrl: string, runtimeArn: string): string {
+  if (!siteUrl.startsWith('https://')) throw new Error('The site URL must start with https://');
+  if (runtimeArn.length === 0) throw new Error('The runtime ARN is empty');
+  const site = siteUrl.replace(/\/+$/, '');
+  return `${site}/runtimes/${encodeURIComponent(runtimeArn)}/invocations?qualifier=DEFAULT`;
+}
+
 /** The record keeps names and results only: mismatch text stays out of it. */
 export function summarize(results: readonly CheckResult[]): {
   result: 'pass' | 'fail';

@@ -953,6 +953,34 @@ describe('delivery CLI: malformed input exits 2', () => {
   });
 });
 
+describe('delivery CLI: probe-url (PR #125 review, finding 13)', () => {
+  const arn = 'arn:aws:bedrock-agentcore:us-west-2:123456789012:runtime/max_height-AbC123';
+
+  test('prints the signed-out probe URL on the site, not on AgentCore', () => {
+    const h = harness({ 'in.json': { siteUrl: 'https://max.example.com/', runtimeArn: arn } });
+
+    expect(h.run('probe-url', '--input', 'in.json')).toBe(0);
+    expect(h.out().url).toBe(
+      'https://max.example.com/runtimes/arn%3Aaws%3Abedrock-agentcore%3Aus-west-2%3A123456789012%3Aruntime%2Fmax_height-AbC123/invocations?qualifier=DEFAULT',
+    );
+  });
+
+  test('a site that is not https exits 2 and never echoes the input', () => {
+    const h = harness({ 'in.json': { siteUrl: 'http://max.example.com', runtimeArn: arn } });
+
+    expect(h.run('probe-url', '--input', 'in.json')).toBe(2);
+    expect(h.stderr()).toContain('https');
+    expect(h.stderr()).not.toContain(arn);
+  });
+
+  test('input without the runtime ARN exits 2', () => {
+    const h = harness({ 'in.json': { siteUrl: 'https://max.example.com' } });
+
+    expect(h.run('probe-url', '--input', 'in.json')).toBe(2);
+    expect(h.stderr()).toContain('runtimeArn');
+  });
+});
+
 describe('delivery CLI: check-aws-cli (R9)', () => {
   const banner = (v: string) => `aws-cli/${v} Python/3.13.2 Linux/6.8 exe/x86_64 prompt/off\n`;
 

@@ -675,6 +675,13 @@ jobs:
           site_marker="$(jq -r .artifacts.siteMarker "$work/record.json")"
           require_value "the site marker" "$site_marker"
           repository="cdk-hnb659fds-container-assets-$ACCOUNT_ID-us-west-2"
+          # The signed-out probe goes through the site's /runtimes route, the path browsers use
+          # (PR #125 review, finding 13). The CLI builds the URL so the route is tested.
+          jq -n --arg site "$site" --arg arn "$runtime_arn" '{siteUrl: $site, runtimeArn: $arn}' >"$work/probe-input.json"
+          release_cli probe-url --input "$work/probe-input.json" --output "$work/probe-url.json"
+          probe_url="$(jq -r .url "$work/probe-url.json")"
+          require_value "the signed-out probe URL" "$probe_url"
+          mask_value "$probe_url"
 
           # Each round runs inside `if observe`, where `set -e` is off: every step that can
           # fail says `|| return 1`, and the previous round's files are removed first so a
@@ -706,8 +713,7 @@ jobs:
               | jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {(.[0]): .[1]}) | add')" || return 1
             redirect="$(curl -s --max-time 20 -o /dev/null -w '%{http_code} %{redirect_url}' "http://${site#https://}/")" || return 1
             curl -s --max-time 20 -o "$work/runtime-body.txt" -w '%{http_code}\n%{content_type}' -X POST \
-              -H 'Content-Type: application/json' -d '{}' \
-              "https://bedrock-agentcore.us-west-2.amazonaws.com/runtimes/$(jq -rn --arg a "$runtime_arn" '$a|@uri')/invocations?qualifier=DEFAULT" \
+              -H 'Content-Type: application/json' -d '{}' "$probe_url" \
               >"$work/runtime-head.txt" || return 1
             code="$(sed -n 1p "$work/runtime-head.txt")"
             type="$(sed -n 2p "$work/runtime-head.txt")"

@@ -6,6 +6,7 @@ import {
   checkRuntime,
   checkSecurity,
   checkSignedOutRuntime,
+  signedOutRuntimeUrl,
   summarize,
   type CheckResult,
 } from '../../lib/delivery/verify.js';
@@ -220,6 +221,33 @@ describe('verify check 4: a signed-out runtime request is refused', () => {
     expect(
       checkSignedOutRuntime({ status, contentType: 'application/json', body: '{}' }).result,
     ).toBe('fail');
+  });
+});
+
+describe('the signed-out probe goes through the site (PR #125 review, finding 13)', () => {
+  const arn = 'arn:aws:bedrock-agentcore:us-west-2:123456789012:runtime/max_height-AbC123';
+
+  test('it takes the /runtimes route the browser takes, with the ARN as one encoded segment', () => {
+    expect(signedOutRuntimeUrl('https://max.example.com', arn)).toBe(
+      'https://max.example.com/runtimes/arn%3Aaws%3Abedrock-agentcore%3Aus-west-2%3A123456789012%3Aruntime%2Fmax_height-AbC123/invocations?qualifier=DEFAULT',
+    );
+  });
+
+  test('a trailing slash on the site URL does not double the separator', () => {
+    expect(signedOutRuntimeUrl('https://max.example.com/', arn)).toBe(
+      signedOutRuntimeUrl('https://max.example.com', arn),
+    );
+  });
+
+  test.each(['', 'http://max.example.com', 'max.example.com'])(
+    'a site URL of %j is refused rather than probed',
+    (site) => {
+      expect(() => signedOutRuntimeUrl(site, arn)).toThrow('https');
+    },
+  );
+
+  test('an empty runtime ARN is refused rather than probed', () => {
+    expect(() => signedOutRuntimeUrl('https://max.example.com', '')).toThrow('runtime ARN');
   });
 });
 
