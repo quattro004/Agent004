@@ -85,7 +85,7 @@
   Use `context: { 'aws:cdk:disable-asset-staging': true }` (AGENTS.md § Windows CDK test serialization). The test fails on the synthesizer assertion.
 - [x] T009 GREEN: Change `packages/infra/lib/max-height-app.ts` to switch the two synthesizers and add `MaxHeight-Delivery`, until T008 passes. Run all infra tests in band.
 - [x] T010 REFACTOR: Apply the four guard-test conditions (AGENTS.md § When a guard test earns its keep) to the "Resources unchanged" assertion from T008. It expires once T011 deploys, so delete it as scaffolding unless it pins lasting behavior. Record the reasoning in the PR.
-- [ ] T011 **Owner**: Run `cdk diff` for Agent and Frontend with the three required contexts. It must show no resource changes; stop if it does. Then deploy `MaxHeight-Delivery`, Agent and Frontend with temporary credentials (quickstart §1). Record in research R4 what the new synthesizer emits for the bootstrap version (pilot-unverified item).
+- [ ] T011 **Owner**: Build the frontend with `MAX_HEIGHT_DEPLOY=1` and the deployed `VITE_*` values, then run `cdk diff` for Agent and Frontend with the three required contexts and `-c publishSite=true`. It must show only asset-reference changes (Runtime `ContainerUri`, `SiteContent` `SourceObjectKeys`, Lambda `Code.S3Key`); stop on anything else (C38). Then deploy `MaxHeight-Delivery`, Agent and Frontend with temporary credentials (quickstart §1). Record in research R4 what the new synthesizer emits for the bootstrap version (pilot-unverified item).
 - [ ] T012 **Owner**: Create the GitHub environments (quickstart §1):
   - `production-prepare`: deployment branch `main`, no reviewers.
   - `production`: deployment branch `main`, owner as required reviewer, self-review allowed (FR-014).

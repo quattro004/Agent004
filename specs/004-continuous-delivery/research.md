@@ -46,7 +46,7 @@ Input: [`docs/continuous-delivery-plan.md`](../../docs/continuous-delivery-plan.
   - Re-bootstrapping with a narrower execution policy. Rejected: manual infrastructure deploys need broad rights, and it changes every stack.
   - Granting CI the deploy role. Rejected: administrator-equivalent.
   - Skipping CDK and calling CloudFormation directly with `cdk-assets`. Rejected: duplicates what `cdk deploy --method prepare-change-set` already does.
-- **Pilot**: Confirm the synthesizer switch produces no resource changes for either stack, only how the CLI deploys. It must be shipped by the owner's manual deploy first, under constitution P11 review.
+- **Pilot**: Confirm the synthesizer switch changes only asset references for either stack (the runtime `ContainerUri`, `SiteContent`'s `SourceObjectKeys` and a Lambda `Code.S3Key`, all of which now carry the `md-release` prefixes), and nothing else, with the frontend built as the release builds it and `-c publishSite=true` passed (PR #125's review; quickstart §1). It must be shipped by the owner's manual deploy first, under constitution P11 review.
 - **OIDC subject template (T003, 2026-12-18)**: `gh api /repos/quattro004/Agent004/actions/oidc/customization/sub` returned `{"use_default":true,"use_immutable_subject":false,"sub_claim_prefix":"repo:quattro004/Agent004"}`. The template is the default, so a job that names an environment gets `sub` = `repo:quattro004/Agent004:environment:<env>`, which is what [delivery-iam.md](./contracts/delivery-iam.md) assumes. The owner re-checks it at setup (quickstart §1 step 3).
 
 ## R5. Narrow CloudFormation service roles

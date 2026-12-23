@@ -8,12 +8,20 @@ These are owner-only steps. Every AWS step uses temporary credentials in environ
 
 1. **Deploy the foundation by hand.** On the merged branch that adds `MaxHeight-Delivery` and the synthesizer switch:
 
+   Build the frontend the way the release does, with the deployed `VITE_*` values, then diff with `-c publishSite=true`. Without that flag the stack template has no `SiteContent` resource, so the diff shows it removed.
+
    ```sh
-   cd packages/infra
-   npx cdk diff MaxHeight-Agent MaxHeight-Frontend MaxHeight-Delivery -c budgetAlertEmail=<owner email> -c cognitoDomainPrefix=<prefix> -c googleClientId=<client id>
+   cd packages/frontend
+   MAX_HEIGHT_DEPLOY=1 pnpm run build   # with the deployed VITE_* values in the environment
+   cd ../infra
+   npx cdk diff MaxHeight-Agent MaxHeight-Frontend MaxHeight-Delivery -c budgetAlertEmail=<owner email> -c cognitoDomainPrefix=<prefix> -c googleClientId=<client id> -c publishSite=true
    ```
 
-   The Agent and Frontend diffs must show **no resource changes**; only the synthesizer's parameters and rules may differ. If any resource changes, stop. Otherwise deploy those three stacks with the same contexts.
+   The Agent and Frontend diffs must show **only asset-reference changes**, because the new prefixes are part of every asset key and tag:
+   - `MaxHeight-Agent`: the runtime's `ContainerUri` (image tag) and the `Code.S3Key` of a CDK-managed Lambda.
+   - `MaxHeight-Frontend`: `SiteContent`'s `SourceObjectKeys`, and the `Code.S3Key` of a CDK-managed Lambda.
+
+   Anything else (a changed policy, a replaced or removed resource, an altered property) means stop. Otherwise deploy those three stacks with the same contexts, including `-c publishSite=true` for `MaxHeight-Frontend`. Deploying without it would leave the site as it is (`retainOnDelete`) but removes `SiteContent` from the stack, which the first release would then see as a resource change.
 
    **Two things this deploy does that you should know about.** (a) The two stacks now publish assets under the dedicated key prefix `md-release/` and image tag prefix `md-release-` (security review S1), so this deploy **re-uploads** the Agent image and the site bundle under the new names; the first deploy is slower and one extra image lands in the bootstrap repository. Nothing already in the repository is changed. (b) `prepare` can write only under that prefix in the bucket.
 
