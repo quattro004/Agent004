@@ -33,6 +33,7 @@ concurrency:
 - Every run that prepares, releases or rolls back shares `max-height-production`.
 - `record-human-check` runs outside it. GitHub keeps only one pending run per group, so a later merge would otherwise cancel the dispatch and lose the confirmation. It touches no production resource, and its write to the record is conditional on the object's ETag, so it needs no serialization.
 - A run waiting for approval probably holds the group, so a newer merge waits behind it. Correctness does not depend on this ([research R3](../research.md#r3-serialization-and-supersession)): `release` refuses a forward candidate that is no longer the `main` head.
+- Both environment jobs set `deployment: false`. GitHub otherwise records its own deployment for each one, which shows `success` for a refusal; `release` opens and closes its own, whose status says whether the release verified (PR #125 review, finding 12). GitHub documents that required reviewers, wait timers and branch policies still apply. It does not say that the OIDC `sub` claim still reads `environment:<name>` or that `/actions/runs/{id}/approvals` still records the approver, and both roles' trust and the approver check depend on those. The pilot confirms both (tasks.md T048); if either differs the job fails closed (no credentials, or no approver found) and `deployment: false` comes off.
 
 Jobs add `id-token: write` only where they assume an AWS role, and `deployments: write` only where they create a deployment record.
 

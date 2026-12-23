@@ -94,7 +94,11 @@ jobs:
     # workflow_run with this event name, from this repository. The gate job decides the rest.
     if: needs.gate.outputs.proceed == 'true'
     runs-on: ubuntu-24.04-arm
-    environment: production-prepare
+    # deployment: false stops GitHub recording a "success" deployment for every prepare run,
+    # including a refusal. The release job records its own (PR #125 review, finding 12).
+    environment:
+      name: production-prepare
+      deployment: false
     timeout-minutes: 45
     permissions:
       contents: read
@@ -380,7 +384,12 @@ jobs:
     if: needs.prepare.outputs.releasable == 'true'
     runs-on: ubuntu-latest
     # The owner is the only required reviewer. The job also checks who approved (FR-014).
-    environment: production
+    # deployment: false because this workflow opens and closes its own deployment, which says
+    # whether the release verified; GitHub's automatic one would say "success" for a refusal
+    # (PR #125 review, finding 12).
+    environment:
+      name: production
+      deployment: false
     timeout-minutes: 60
     permissions:
       contents: read
