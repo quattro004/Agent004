@@ -981,6 +981,25 @@ describe('delivery CLI: probe-url (PR #125 review, finding 13)', () => {
   });
 });
 
+describe('delivery CLI: describe-aws-error (PR #125 review, finding 8)', () => {
+  test('prints the safe message for a failed call and exits 0', () => {
+    const h = harness({
+      'in.json': {
+        stderr:
+          'An error occurred (AccessDenied) when calling the PutObject operation: User: arn:aws:sts::123456789012:assumed-role/x is not authorized',
+      },
+    });
+
+    expect(h.run('describe-aws-error', '--input', 'in.json')).toBe(0);
+    expect(h.out()).toEqual({ message: 'AccessDenied (PutObject)' });
+    expect(h.stdout()).not.toContain('123456789012');
+  });
+
+  test('input without stderr exits 2', () => {
+    expect(harness({ 'in.json': {} }).run('describe-aws-error', '--input', 'in.json')).toBe(2);
+  });
+});
+
 describe('delivery CLI: check-aws-cli (R9)', () => {
   const banner = (v: string) => `aws-cli/${v} Python/3.13.2 Linux/6.8 exe/x86_64 prompt/off\n`;
 

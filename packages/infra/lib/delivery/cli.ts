@@ -8,6 +8,7 @@
 
 import { checkApproval, type Approval } from './approval.js';
 import { checkAwsCliVersion } from './aws-cli-version.js';
+import { describeAwsError } from './aws-error.js';
 import { classify, type StackName } from './classify.js';
 import { computeDeleteSet, type CleanupInput } from './cleanup.js';
 import { checkFreshness } from './freshness.js';
@@ -57,6 +58,7 @@ const COMMANDS = [
   'probe-url',
   'cleanup',
   'check-aws-cli',
+  'describe-aws-error',
 ] as const;
 type Command = (typeof COMMANDS)[number];
 
@@ -163,6 +165,7 @@ const HANDLERS: Record<Command, (input: Json, io: CliIo) => Outcome> = {
   'probe-url': probeUrl,
   cleanup,
   'check-aws-cli': checkAwsCli,
+  'describe-aws-error': describeAwsErrorCommand,
 };
 
 /**
@@ -455,4 +458,8 @@ function cleanup(input: Json): Outcome {
 function checkAwsCli(input: Json): Outcome {
   const check = checkAwsCliVersion(need<string>(input, 'versionOutput'));
   return { ok: check.ok, result: check };
+}
+
+function describeAwsErrorCommand(input: Json): Outcome {
+  return { ok: true, result: { message: describeAwsError(need<string>(input, 'stderr')) } };
 }

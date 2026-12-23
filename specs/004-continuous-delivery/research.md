@@ -148,9 +148,11 @@ Input: [`docs/continuous-delivery-plan.md`](../../docs/continuous-delivery-plan.
   - `configure-aws-credentials` runs with `mask-aws-account-id: true`.
   - Role ARNs and context values are environment secrets, so they are masked. Values read from AWS at run time (the `VITE_*` stack outputs) are masked with `::add-mask::` before use (R6).
   - CDK and AWS CLI output is written to files under `$RUNNER_TEMP`, uploaded to the release store, and never echoed.
+  - The AWS CLI's stderr quotes role ARNs and resource names, and only the account ID is masked. So every AWS call whose failure text could reach the log goes through `aws_run` in `release-lib.sh`, which keeps stderr in a private file and prints the caller's label plus the service's error code and operation name (`AccessDenied (GetObject)`). `describeAwsError` (`packages/infra/lib/delivery/aws-error.ts`) builds that note from an allow-list: a code made of letters, digits, `.`, `_` or `-`, an operation name, or a fixed category. Text it does not recognise is never echoed. The sanitizer's deny-list is the wrong tool here, because the CLI's text has no fixed shape to scan. Calls that already discard stderr (`2>/dev/null`) are unchanged (PR #125 review, finding 8).
+  - `gh api` calls are not wrapped: `gh` reports GitHub's own error message and HTTP status, which carry no AWS identifier.
   - The job summary is produced by a sanitizer in `packages/infra/lib/delivery/` that emits only commit SHAs, release IDs, class, component names and check results.
   - No `actions/upload-artifact`.
-- **Verification**: A sanitizer unit test plus the pilot log audit (SC-004).
+- **Verification**: A sanitizer unit test, the `aws-error.test.ts` cases (an ARN, an account ID and resource names in the CLI's text never reach the note) plus the pilot log audit (SC-004).
 
 ## R14. New dependencies
 

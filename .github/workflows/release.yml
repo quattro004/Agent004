@@ -157,7 +157,7 @@ jobs:
           RELEASE_STORE: ${{ secrets.RELEASE_STORE }}
         run: |
           source .github/scripts/release-lib.sh
-          account_id="$(aws sts get-caller-identity --query Account --output text)"
+          account_id="$(aws_run "Reading the account id" sts get-caller-identity --query Account --output text)"
           require_value "the account id" "$account_id"
           mask_value "$account_id"
           {
@@ -177,7 +177,7 @@ jobs:
         run: |
           source .github/scripts/release-lib.sh
           out() {
-            aws cloudformation describe-stacks --stack-name "$1" \
+            aws_run "Reading a stack output" cloudformation describe-stacks --stack-name "$1" \
               --query "Stacks[0].Outputs[?OutputKey=='$2'].OutputValue | [0]" --output text
           }
           export_masked() {
@@ -223,7 +223,7 @@ jobs:
               >"$RUNNER_TEMP/cdk-$1.log" 2>&1; then
               # Kept in the private release store for the owner; never echoed. prepare writes
               # only under candidates/ (PR #125 review, finding 6).
-              aws s3 cp "$RUNNER_TEMP/cdk-$1.log" "s3://$RELEASE_STORE/candidates/$RELEASE_ID/logs/cdk-$1.log" >/dev/null
+              aws_run "Archiving the cdk log" s3 cp "$RUNNER_TEMP/cdk-$1.log" "s3://$RELEASE_STORE/candidates/$RELEASE_ID/logs/cdk-$1.log" >/dev/null
               echo "cdk deploy failed for $1; its log is in the release store." >&2
               exit 1
             fi
@@ -272,14 +272,14 @@ jobs:
           # its prefix.
           hash="$(jq -r '.dockerImages | keys[0]' "$assets/MaxHeight-Agent.assets.json")"
           require_value "the agent image asset hash" "$hash"
-          digest="$(aws ecr describe-images --repository-name "$repository" \
+          digest="$(aws_run "Reading the agent image digest" ecr describe-images --repository-name "$repository" \
             --image-ids "imageTag=md-release-$hash" --query 'imageDetails[0].imageDigest' --output text)"
           require_value "the agent image digest" "$digest"
           site_key="$(jq -r '.Resources | to_entries[]
             | select(.value.Type == "Custom::CDKBucketDeployment")
             | .value.Properties.SourceObjectKeys[0]' "$assets/MaxHeight-Frontend.template.json")"
           require_value "the site bundle key" "$site_key"
-          site_sha="$(aws s3 cp "s3://$bucket/$site_key" - | sha256sum | cut -d' ' -f1)"
+          site_sha="$(aws_run "Reading the site bundle" s3 cp "s3://$bucket/$site_key" - | sha256sum | cut -d' ' -f1)"
           require_value "the site bundle hash" "$site_sha"
           entry="$(grep -oE '/assets/[^"]+\.(js|css)' packages/frontend/dist/index.html \
             | sed 's#^/assets/##' | sort -u | jq -R -s -c 'split("\n") | map(select(length > 0))')"
@@ -366,8 +366,8 @@ jobs:
           # Budget and Ops templates carry the owner's email address. They wait under
           # candidates/ until release copies them next to the approved record.
           for stack in "${STACKS[@]}"; do
-            aws s3 cp "$assets/$stack.template.json" "s3://$RELEASE_STORE/candidates/$RELEASE_ID/assembly/" >/dev/null
-            aws s3 cp "$assets/$stack.assets.json" "s3://$RELEASE_STORE/candidates/$RELEASE_ID/assembly/" >/dev/null
+            aws_run "Archiving the $stack template" s3 cp "$assets/$stack.template.json" "s3://$RELEASE_STORE/candidates/$RELEASE_ID/assembly/" >/dev/null
+            aws_run "Archiving the $stack asset manifest" s3 cp "$assets/$stack.assets.json" "s3://$RELEASE_STORE/candidates/$RELEASE_ID/assembly/" >/dev/null
           done
 
           put_summary "$work/record.json"
@@ -475,7 +475,7 @@ jobs:
           source .github/scripts/release-lib.sh
           work="$RUNNER_TEMP/release"
           mkdir -p "$work"
-          account_id="$(aws sts get-caller-identity --query Account --output text)"
+          account_id="$(aws_run "Reading the account id" sts get-caller-identity --query Account --output text)"
           require_value "the account id" "$account_id"
           mask_value "$account_id"
           echo "ACCOUNT_ID=$account_id" >>"$GITHUB_ENV"
@@ -534,10 +534,10 @@ jobs:
             # file stops the job before any record is written.
             for stack in "${STACKS[@]}"; do
               for kind in template assets; do
-                aws s3 cp "s3://$RELEASE_STORE/candidates/$RELEASE_ID/assembly/$stack.$kind.json" \
+                aws_run "Archiving the $stack $kind" s3 cp "s3://$RELEASE_STORE/candidates/$RELEASE_ID/assembly/$stack.$kind.json" \
                   "s3://$RELEASE_STORE/releases/$RELEASE_ID/assembly/$stack.$kind.json" >/dev/null
               done
-              aws s3 cp "s3://$RELEASE_STORE/releases/$RELEASE_ID/assembly/$stack.template.json" \
+              aws_run "Reading the archived $stack template" s3 cp "s3://$RELEASE_STORE/releases/$RELEASE_ID/assembly/$stack.template.json" \
                 "$work/archived.template.json" >/dev/null
               archived="$(template_sha256 "$work/archived.template.json")"
               recorded="$(jq -r --arg s "$stack" '.artifacts.templateSha256[$s]' "$work/record.json")"
@@ -657,8 +657,9 @@ jobs:
 
       # Step 5: verification, bounded at 15 minutes (FR-017). No spend-bearing call is made.
       # Budget for the 900 seconds: the poll stops starting new rounds at 480 s; a round is
-      # bounded by per-call timeouts (about 200 s worst case); the smoke test is capped at
-      # 120 s. The browser is already installed, so none of that time is spent on setup.
+      # bounded by per-call timeouts (about 200 s worst case, plus the few seconds the CLI
+      # takes to describe a failed call); the smoke test is capped at 120 s. The browser is
+      # already installed, so none of that time is spent on setup.
       - name: Verify the release
         id: verify
         if: steps.check.outputs.proceed == 'true'
@@ -670,7 +671,7 @@ jobs:
           source .github/scripts/release-lib.sh
           work="$RUNNER_TEMP/release"
           site="${SITE_URL%/}"
-          aws_call() { aws --cli-connect-timeout 10 --cli-read-timeout 20 "$@"; }
+          aws_call() { aws_run "An AWS read" --cli-connect-timeout 10 --cli-read-timeout 20 "$@"; }
           runtime_id="$(aws_call cloudformation describe-stacks --stack-name MaxHeight-Agent \
             --query "Stacks[0].Outputs[?OutputKey=='RuntimeId'].OutputValue | [0]" --output text)"
           require_value "the runtime id" "$runtime_id"
@@ -886,7 +887,7 @@ jobs:
           # set still protects every kept or in-flight digest whichever record names it.
           echo '[]' >"$work/records.json"
           for prefix in releases/ candidates/; do
-            aws s3api list-objects-v2 --bucket "$RELEASE_STORE" --prefix "$prefix" \
+            aws_run "Listing the release records" s3api list-objects-v2 --bucket "$RELEASE_STORE" --prefix "$prefix" \
               --query "Contents[?ends_with(Key, '/record.json')].Key" --output json >"$work/record-keys.json"
             while IFS= read -r key; do
               store_get_optional "$key" "$work/one.json" || continue
