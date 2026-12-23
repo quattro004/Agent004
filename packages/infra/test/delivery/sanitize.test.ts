@@ -147,6 +147,22 @@ describe('public job summary (research R13, release-workflow.md)', () => {
     expect(text).toContain('Hold a short signed-in conversation');
   });
 
+  // PR #125 review, third batch, finding 6: the reason a candidate was escalated is what the
+  // owner needs in order to know why the golden set matters, and every reason is scanned.
+  test('a behavior change shows why it was escalated', () => {
+    const text = render({
+      deployedCommitBefore: 'unknown',
+      classification: {
+        class: 'behavior-change',
+        components: ['agent-image'],
+        reasons: ['production does not match the known-good release'],
+      },
+    });
+
+    expect(text).toContain('- production does not match the known-good release');
+    expect(text).toContain('| Deployed now | unknown (pilot) |');
+  });
+
   test('a routine candidate carries no golden-set request', () => {
     expect(render()).not.toContain('golden-set');
   });
@@ -168,6 +184,10 @@ describe('public job summary (research R13, release-workflow.md)', () => {
       ['a non-GitHub URL', 'see https://example.com/x'],
       ['a physical bucket name', 'bucket max-height-site-123456789012-us-west-2'],
       ['any 12-digit number', 'id 999999999999 changed'],
+      // PR #125 review, third batch, finding 7: a hex neighbour is not a commit SHA.
+      ['an account ID next to a hex letter', `MaxHeight-Agent: Bucket${accountId}a changed`],
+      ['an account ID inside a longer word', `Bucket${accountId}f is not on the allowlist`],
+      ['any 12-digit number next to hex letters', 'id ab999999999999cd changed'],
     ])('throws on %s in a reason', (_name, reason) => {
       expect(() =>
         render({ classification: { class: 'infrastructure', components: [], reasons: [reason] } }),
@@ -211,6 +231,19 @@ describe('public job summary (research R13, release-workflow.md)', () => {
       const leading = `123456789012${'d'.repeat(28)}`;
 
       expect(render({ commit: leading })).toContain(leading);
+    });
+
+    test('is rendered next to an unrelated reason', () => {
+      const text = render({
+        commit: digitsInSha,
+        classification: {
+          class: 'infrastructure',
+          components: [],
+          reasons: ['a resource changed'],
+        },
+      });
+
+      expect(text).toContain(`| Candidate | ${digitsInSha} |`);
     });
 
     test('is rendered even when the session account ID is exactly those digits', () => {

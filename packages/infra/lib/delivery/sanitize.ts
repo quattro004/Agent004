@@ -43,9 +43,6 @@ const CHECK_NAME = /^[a-z0-9-]+$/;
 /** Logical IDs, stack names and plain words; no slash, so no path or URL can ride along. */
 const REASON = /^[A-Za-z0-9 _:.,;()'-]{1,200}$/;
 
-// A digit run bounded by hex characters is part of a hex string (a commit SHA), not a number.
-const NOT_IN_HEX = (digits: string) => new RegExp(`(?<![0-9a-fA-F])${digits}(?![0-9a-fA-F])`);
-
 /**
  * What classify.ts writes to name a resource: one released stack and one CloudFormation logical
  * ID. CDK appends a hash to every construct path, so such an ID is routinely longer than the
@@ -62,13 +59,13 @@ const SENSITIVE: [string, RegExp][] = [
   ['a JWT', /eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\./],
   ['a private key', /-----BEGIN/],
   ['a URL', /:\/\//],
-  ['a 12-digit number', NOT_IN_HEX('\\d{12}')],
+  ['a 12-digit number', /\d{12}/],
 ];
 
 function scan(text: string, accountId: string): void {
   const found = SENSITIVE.find(([, pattern]) => pattern.test(text));
   if (found) throw new Error(`Summary refused: it contains sensitive content (${found[0]})`);
-  if (NOT_IN_HEX(accountId).test(text)) {
+  if (text.includes(accountId)) {
     throw new Error('Summary refused: it contains sensitive content (the account ID)');
   }
   // A long token that is not a plain hex string looks like a secret; a SHA is all hex.
@@ -149,7 +146,11 @@ export function renderSummary(input: SummaryInput, session: { accountId: string 
       'Frontend and agent are not released atomically. Check for a breaking change between them.',
     );
   }
-  if (classification.class === 'infrastructure' || classification.class === 'unsafe') {
+  if (
+    classification.class === 'infrastructure' ||
+    classification.class === 'unsafe' ||
+    classification.class === 'behavior-change'
+  ) {
     notes.push(...classification.reasons.map((reason) => `- ${reason}`));
   }
   if (!deployedKnown || input.kind === 'rollback' || classification.class === 'behavior-change') {
@@ -158,7 +159,14 @@ export function renderSummary(input: SummaryInput, session: { accountId: string 
   for (const note of notes) lines.push(note, '');
 
   const text = lines.join('\n');
-  // The compare link is built here from validated SHAs; scan everything else.
-  scan(compare ? text.replace(compare, '') : text, session.accountId);
+  // Only the commit fields, validated above as 40 hex characters, may carry digit runs; all
+  // other text is scanned with no hex exemption, so a reason cannot hide an account ID beside
+  // a hex letter.
+  const shas = [input.commit, ...(deployedKnown ? [input.deployedCommitBefore] : [])];
+  const rest = compare ? text.replace(compare, '') : text;
+  scan(
+    shas.reduce((left, sha) => left.split(sha).join(''), rest),
+    session.accountId,
+  );
   return text;
 }
