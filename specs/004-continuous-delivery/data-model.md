@@ -21,7 +21,7 @@ One per release attempt: a forward release from a candidate, or a rollback. `pre
 | `baseline`           | [ProductionBaseline](#productionbaseline)                | As observed at preparation                                                                                                                                   |
 | `state`              | [state](#releaserecord-states)                           |                                                                                                                                                              |
 | `refusal`            | `{ reason, details[] }` \| null                          | Set when `state = refused`. Reasons: `no-op`, `superseded`, `stale`, `infrastructure`, `unsafe`, `drift` (never produced: C9), `hard-stop` (deferred: C10), `audit`, `artifacts-missing`, `rollback-target-invalid` |
-| `failureReason`      | `change-set-failed` \| `verification-failed` \| `interrupted` \| null | Set when `state = failed`. `interrupted` means a later run found the record still `releasing` or `verifying` with no live run                     |
+| `failureReason`      | `change-set-failed` \| `verification-failed` \| `interrupted` \| null | Set when `state = failed`. `interrupted` means a later run found the record still `approved`, `releasing` or `verifying` with no live run                     |
 | `approver`           | GitHub login \| null                                     | From the environment approval; must be the owner                                                                                                             |
 | `confirmations`      | `{ goldenSet?: bool, hardStop?: bool, humanCheck?: { result: 'pass' \| 'fail', note? } }` | `goldenSet` is required for behavior change, taken from the owner's approval comment ([release workflow](./contracts/release-workflow.md#jobs)); `hardStop` from the `confirm_hard_stop` input; `humanCheck` is recorded after the pilot, behavior-change releases and rollbacks |
 | `verification`       | `{ result: 'pass' \| 'fail' \| 'timeout', checks[] }` \| null | Each check `{ name, result }`; no raw responses                                                                                                         |
@@ -41,14 +41,14 @@ releasing ──(CloudFormation failure; stack rolled back by CFN)──▶ fail
 releasing ──(stacks complete)──▶ verifying
 verifying ──(all checks pass in 15 min)──▶ verified           (terminal; becomes known-good)
 verifying ──(a check fails, or the 15-minute deadline passes: result `timeout`)──▶ failed      (terminal; owner notified)
-releasing, verifying ──(found by a later run, or settled by the run's own final step, with no live run)──▶ failed (terminal; interrupted, or verification-failed with a `timeout` verification)
+approved, releasing, verifying ──(found by a later run, or settled by the run's own final step, with no live run)──▶ failed (terminal; interrupted, or verification-failed with a `timeout` verification)
 ```
 
 - `verified` requires `verification.result = pass`; `transition` rejects it otherwise. A transition cannot change `classification`, `artifacts`, `commit`, `kind`, `releaseId`, `rollbackOf` or `baseline`.
 - `no-op` candidates are recorded as `refused` with reason `no-op`. Nothing is released, and they never wait for approval.
 - Transitions are validated in `record.ts`. Any transition not shown above is an error, never a silent overwrite.
 - `rejected` is inferred when a later run finds a `prepared` record whose approval job ended as rejected or expired. GitHub provides no hook for it.
-- `interrupted` is inferred the same way: a later run finds a `releasing` or `verifying` record whose run has ended, because it was cancelled or the runner was lost. The next candidate is prepared against live state, not against that record (spec edge case: a run is cancelled mid-release).
+- `interrupted` is inferred the same way: a later run finds an `approved`, `releasing` or `verifying` record whose run has ended, because it was cancelled or the runner was lost. The `release` job does this before it checks its own candidate (`Settle records stranded by earlier runs`): it asks the Actions API for the run behind each in-flight record and settles only one that is `completed`; a run that is queued, running, waiting or unreadable leaves its record alone. It sits in `release`, not `prepare`, because only the release role can write `releases/` (tasks.md C31). The next candidate is prepared against live state, not against that record, so a stuck record only holds its image digest out of cleanup (spec edge case: a run is cancelled mid-release; PR #125 review, finding 11).
 
 ### Classification
 

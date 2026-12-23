@@ -12,6 +12,7 @@ import { describeAwsError } from './aws-error.js';
 import { classify, type StackName } from './classify.js';
 import { computeDeleteSet, type CleanupInput } from './cleanup.js';
 import { checkFreshness } from './freshness.js';
+import { inFlightRuns } from './in-flight.js';
 import {
   RecordError,
   markInterrupted,
@@ -57,6 +58,7 @@ const COMMANDS = [
   'verify',
   'probe-url',
   'cleanup',
+  'in-flight-runs',
   'check-aws-cli',
   'describe-aws-error',
 ] as const;
@@ -164,6 +166,7 @@ const HANDLERS: Record<Command, (input: Json, io: CliIo) => Outcome> = {
   verify,
   'probe-url': probeUrl,
   cleanup,
+  'in-flight-runs': inFlightRunsCommand,
   'check-aws-cli': checkAwsCli,
   'describe-aws-error': describeAwsErrorCommand,
 };
@@ -453,6 +456,17 @@ function cleanup(input: Json): Outcome {
     deployedDigest: input.deployedDigest ?? null,
   } as CleanupInput);
   return { ok: true, result: { digests } };
+}
+
+function inFlightRunsCommand(input: Json): Outcome {
+  const records = need<unknown[]>(input, 'records');
+  if (!Array.isArray(records)) throw new UsageError('"records" must be a list');
+  // Stored records are validated in full before one is called stranded (S2).
+  const runs = inFlightRuns(
+    records.map((record) => validated(record as ReleaseRecord)),
+    need<string>(input, 'ownReleaseId'),
+  );
+  return { ok: true, result: { runs } };
 }
 
 function checkAwsCli(input: Json): Outcome {

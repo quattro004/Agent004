@@ -5,12 +5,10 @@
  * deploy, another CDK app sharing the bootstrap repository) cannot be named.
  */
 
-import type { KnownGood, ReleaseRecord } from './record.js';
+import { IN_FLIGHT_STATES, type KnownGood, type ReleaseRecord } from './record.js';
 
 /** The only shape that may reach `aws ecr batch-delete-image` (S2). */
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
-/** A release in one of these states may still be about to use its image. */
-const IN_FLIGHT = new Set<string>(['approved', 'releasing', 'verifying']);
 
 export interface CleanupInput {
   records: readonly (Pick<ReleaseRecord, 'releaseId' | 'artifacts'> &
@@ -41,7 +39,10 @@ export function computeDeleteSet(input: CleanupInput): string[] {
   const keptDigests = new Set<string>([anchored(input.deployedDigest)]);
   for (const record of input.records) {
     const digest = anchored(record.artifacts.agentImage.digest);
-    if (keptReleases.has(record.releaseId) || (record.state && IN_FLIGHT.has(record.state))) {
+    if (
+      keptReleases.has(record.releaseId) ||
+      (record.state && IN_FLIGHT_STATES.includes(record.state))
+    ) {
       keptDigests.add(digest);
     }
   }

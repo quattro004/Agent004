@@ -59,6 +59,7 @@ describe('ReleaseRecord transitions (data-model.md)', () => {
     ['prepared', 'approved'],
     ['approved', 'refused'],
     ['approved', 'releasing'],
+    ['approved', 'failed'],
     ['releasing', 'failed'],
     ['releasing', 'verifying'],
     ['verifying', 'verified'],
@@ -152,7 +153,8 @@ describe('ReleaseRecord transitions (data-model.md)', () => {
 });
 
 describe('interrupted releases', () => {
-  test.each(['releasing', 'verifying'] as const)(
+  // An approved record whose run died before it started releasing (PR #125 review, finding 11).
+  test.each(['approved', 'releasing', 'verifying'] as const)(
     'a %s record with no live run fails as interrupted',
     (state) => {
       const result = markInterrupted(record({ state }));
@@ -162,7 +164,7 @@ describe('interrupted releases', () => {
     },
   );
 
-  test.each(['prepared', 'approved', 'verified', 'failed', 'refused'] as const)(
+  test.each(['prepared', 'verified', 'failed', 'refused'] as const)(
     'a %s record is left alone',
     (state) => {
       const before = record({ state });

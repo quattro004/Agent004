@@ -465,6 +465,56 @@ jobs:
           aws-region: us-west-2
           mask-aws-account-id: true
 
+      # An earlier run that was cancelled, timed out or lost its runner can leave its record
+      # approved, releasing or verifying, and nothing else ever moves it. The concurrency group
+      # serializes releases, so an in-flight record whose run the API reports as completed is
+      # stranded; a run that is queued, waiting, running or unreadable is left alone. This is
+      # bookkeeping, not a gate: the next candidate is prepared against live state, and a stuck
+      # record only holds its image out of cleanup. It runs here, not in prepare, because only
+      # this role can write releases/ (PR #125 review, findings 6 and 11).
+      - name: Settle records stranded by earlier runs
+        continue-on-error: true
+        run: |
+          source .github/scripts/release-lib.sh
+          work="$RUNNER_TEMP/sweep"
+          mkdir -p "$work"
+          account_id="$(aws_run "Reading the account id" sts get-caller-identity --query Account --output text)"
+          require_value "the account id" "$account_id"
+          mask_value "$account_id"
+          ACCOUNT_ID="$account_id"
+          aws_run "Listing the release records" s3api list-objects-v2 --bucket "$RELEASE_STORE" --prefix releases/ \
+            --query "Contents[?ends_with(Key, '/record.json')].Key" --output json >"$work/record-keys.json"
+          echo '[]' >"$work/records.json"
+          while IFS= read -r key; do
+            store_get_optional "$key" "$work/one.json" || continue
+            jq -c --slurpfile r "$work/one.json" '. + [$r[0]]' "$work/records.json" >"$work/records.next"
+            mv "$work/records.next" "$work/records.json"
+          done < <(jq -r '.[]?' "$work/record-keys.json")
+          jq -n --slurpfile records "$work/records.json" --arg own "$RELEASE_ID" \
+            '{records: $records[0], ownReleaseId: $own}' >"$work/sweep-input.json"
+          release_cli in-flight-runs --input "$work/sweep-input.json" --output "$work/sweep-output.json"
+          jq -r '.runs[] | [.releaseId, .runId] | @tsv' "$work/sweep-output.json" >"$work/runs.tsv"
+          # The list is read on fd 3 so nothing inside the loop can consume it.
+          while IFS=$'\t' read -r release_id run_id <&3; do
+            [ -n "$release_id" ] || continue
+            status="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq .status 2>/dev/null)" || {
+              echo "The run behind release $release_id could not be read; its record is left alone." >&2
+              continue
+            }
+            [ "$status" = completed ] || continue
+            key="releases/$release_id/record.json"
+            # Read again with its ETag, so the write below fails if anyone changed it since.
+            store_get_optional "$key" "$work/stranded.json" || continue
+            etag="$STORE_ETAG"
+            jq -n --slurpfile r "$work/stranded.json" '{record: $r[0], interrupted: true}' >"$work/stranded-input.json"
+            release_cli record --input "$work/stranded-input.json" --output "$work/stranded-output.json"
+            jq .record "$work/stranded-output.json" >"$work/stranded-record.json"
+            if [ "$(jq -r .state "$work/stranded.json")" = "$(jq -r .state "$work/stranded-record.json")" ]; then
+              continue
+            fi
+            store_put "$key" "$work/stranded-record.json" "$etag"
+            put_summary "$work/stranded-record.json"
+          done 3<"$work/runs.tsv"
       # Steps 3: approval, audit and freshness, decided by lib/delivery/cli.ts.
       - name: Check the candidate is still releasable
         id: check
@@ -838,7 +888,8 @@ jobs:
                 '{record: $r[0], to: "failed", patch: {failureReason: "verification-failed", verification: {result: "timeout", checks: []}, endedAt: $at}}' \
                 >"$work/settle-input.json"
               ;;
-            releasing)
+            releasing | approved)
+              # `approved` is a run cut off before the change sets started (finding 11).
               jq -n --slurpfile r "$work/settle.json" '{record: $r[0], interrupted: true}' >"$work/settle-input.json"
               ;;
             *) exit 0 ;;

@@ -707,6 +707,16 @@ describe('delivery CLI: record', () => {
     expect(h.run('record', '--input', 'in.json')).toBe(0);
     expect(h.out().record).toMatchObject({ state: 'failed', failureReason: 'interrupted' });
   });
+
+  // The record is written back whole, so the stranded approved record must still be valid.
+  test('an approved record with no live run is marked interrupted and stays valid', () => {
+    const h = harness({
+      'in.json': { record: buildRecord({ state: 'approved' }), interrupted: true },
+    });
+
+    expect(h.run('record', '--input', 'in.json')).toBe(0);
+    expect(h.out().record).toMatchObject({ state: 'failed', failureReason: 'interrupted' });
+  });
 });
 
 describe('delivery CLI: summary', () => {
@@ -978,6 +988,40 @@ describe('delivery CLI: probe-url (PR #125 review, finding 13)', () => {
 
     expect(h.run('probe-url', '--input', 'in.json')).toBe(2);
     expect(h.stderr()).toContain('runtimeArn');
+  });
+});
+
+describe('delivery CLI: in-flight-runs (PR #125 review, finding 11)', () => {
+  test('names the runs behind stranded records and leaves this run out', () => {
+    const h = harness({
+      'in.json': {
+        ownReleaseId: '20261218T101500Z-abc1234',
+        records: [
+          buildRecord({ releaseId: '20261218T101500Z-abc1234', state: 'verifying' }),
+          buildRecord({
+            releaseId: '20261217T101500Z-abc1233',
+            state: 'releasing',
+            runUrl: 'https://github.com/quattro004/Agent004/actions/runs/777',
+          }),
+          buildRecord({ releaseId: '20261216T101500Z-abc1232', state: 'verified' }),
+        ],
+      },
+    });
+
+    expect(h.run('in-flight-runs', '--input', 'in.json')).toBe(0);
+    expect(h.out()).toEqual({ runs: [{ releaseId: '20261217T101500Z-abc1233', runId: '777' }] });
+  });
+
+  test('a record that fails the schema exits 2 instead of being trusted', () => {
+    const h = harness({
+      'in.json': {
+        ownReleaseId: '20261218T101500Z-abc1234',
+        records: [{ ...buildRecord({ state: 'releasing' }), commit: 'not-a-sha' }],
+      },
+    });
+
+    expect(h.run('in-flight-runs', '--input', 'in.json')).toBe(2);
+    expect(h.stderr()).toContain('The record is not valid');
   });
 });
 

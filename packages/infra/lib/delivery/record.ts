@@ -17,6 +17,9 @@ export const STATES = [
 ] as const;
 export type ReleaseState = (typeof STATES)[number];
 
+/** A release in one of these states may still be using its artifacts, so a run must still be behind it. */
+export const IN_FLIGHT_STATES: readonly ReleaseState[] = ['approved', 'releasing', 'verifying'];
+
 export const REFUSAL_REASONS = [
   'no-op',
   'superseded',
@@ -96,7 +99,7 @@ export interface ReleaseRecord {
 /** Every edge of the data-model.md state diagram; any other move is an error, never an overwrite. */
 const TRANSITIONS: Record<ReleaseState, readonly ReleaseState[]> = {
   prepared: ['superseded', 'refused', 'rejected', 'approved'],
-  approved: ['refused', 'releasing'],
+  approved: ['refused', 'releasing', 'failed'],
   releasing: ['failed', 'verifying'],
   verifying: ['verified', 'failed'],
   superseded: [],
@@ -148,11 +151,11 @@ export function transition(
 }
 
 /**
- * A later run found `releasing` or `verifying` with no live run behind it: the
+ * A later run found `approved`, `releasing` or `verifying` with no live run behind it: the
  * run was cancelled or the runner was lost. Every other state is left alone.
  */
 export function markInterrupted(record: ReleaseRecord): ReleaseRecord {
-  if (record.state !== 'releasing' && record.state !== 'verifying') return record;
+  if (!IN_FLIGHT_STATES.includes(record.state)) return record;
   return transition(record, 'failed', { failureReason: 'interrupted' });
 }
 
