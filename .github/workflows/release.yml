@@ -774,6 +774,8 @@ jobs:
         id: outcome
         # always(): a verification step that was cut off still gets its outcome recorded.
         if: always() && steps.check.outputs.proceed == 'true' && steps.verify.outcome != 'skipped'
+        env:
+          VERIFY_RESULT: ${{ steps.verify.outputs.result }}
         run: |
           source .github/scripts/release-lib.sh
           work="$RUNNER_TEMP/release"
@@ -783,7 +785,7 @@ jobs:
           if [ ! -s "$work/verification.json" ]; then
             echo '{"result":"timeout","checks":[]}' >"$work/verification.json"
           fi
-          if [ "${{ steps.verify.outputs.result }}" = pass ]; then
+          if [ "$VERIFY_RESULT" = pass ]; then
             jq -n --slurpfile r "$work/record.json" --slurpfile v "$work/verification.json" --arg at "$now" \
               '{record: $r[0], to: "verified", patch: {verification: $v[0], endedAt: $at}}' >"$work/outcome-input.json"
             if store_get_optional pointers/known-good.json "$work/known-good.json"; then
@@ -838,10 +840,17 @@ jobs:
 
       - name: Close the GitHub deployment
         if: always() && steps.deployment.outputs.id != ''
+        env:
+          VERIFY_RESULT: ${{ steps.verify.outputs.result }}
+          OUTCOME_STEP: ${{ steps.outcome.outcome }}
+          DEPLOYMENT_ID: ${{ steps.deployment.outputs.id }}
         run: |
+          # A release is a success only when verification passed and its outcome was recorded:
+          # if the record write failed, the store still says the release is unfinished
+          # (PR #125 review, finding 14).
           state=failure
-          if [ "${{ steps.verify.outputs.result }}" = pass ]; then state=success; fi
-          gh api "repos/$GITHUB_REPOSITORY/deployments/${{ steps.deployment.outputs.id }}/statuses" \
+          if [ "$VERIFY_RESULT" = pass ] && [ "$OUTCOME_STEP" = success ]; then state=success; fi
+          gh api "repos/$GITHUB_REPOSITORY/deployments/$DEPLOYMENT_ID/statuses" \
             -f state="$state" -f description="Release $RELEASE_ID" >/dev/null
 
       - name: Fail the run when verification failed
