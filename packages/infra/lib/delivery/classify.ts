@@ -45,6 +45,8 @@ export interface ClassifyInput {
   changeSets: Partial<Record<StackName, ChangeSet>>;
   /** Repository paths changed since the deployed commit, or `unknown` (pilot). */
   changedPaths: readonly string[] | 'unknown';
+  /** Why `changedPaths` is `unknown`, when it is not simply that no release has happened yet. */
+  unknownReason?: string;
 }
 
 // Provisional until the pilot's first real change sets confirm the names (T048).
@@ -156,7 +158,7 @@ export function classify(input: ClassifyInput): Classification {
     return {
       class: 'behavior-change',
       components: routineComponents,
-      reasons: ['baseline commit unknown'],
+      reasons: [input.unknownReason ?? 'baseline commit unknown'],
     };
   }
   // E1: escalation only ever raises the class, and it is reached only for a routine result.

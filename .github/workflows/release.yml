@@ -351,15 +351,28 @@ jobs:
             fi
           done
 
+          # The templates the known-good release deployed. The CLI compares them with the live
+          # ones and, if they differ, does not trust the known-good commit as the diff base: a
+          # failed release may have left something else live (PR #125 review, second batch,
+          # finding 2).
+          known_templates="$work/known-templates.json"
+          if [ -n "$known_id" ]; then
+            jq -e '.artifacts.templateSha256 | select(type == "object")' "$work/known-record.json" >"$known_templates"
+          else
+            echo 'null' >"$known_templates"
+          fi
+
           jq -n --arg id "$RELEASE_ID" --arg commit "$COMMIT" --arg before "$before" \
             --arg runUrl "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             --arg at "$PREPARED_AT" --arg pathsFile "$paths_file" \
             --slurpfile artifacts "$work/artifacts.json" --slurpfile baseline "$work/baseline.json" \
+            --slurpfile knownTemplates "$known_templates" \
             --slurpfile changeSets "$work/changesets.json" '{
               releaseId: $id, kind: "release", commit: $commit, deployedCommitBefore: $before,
               artifacts: $artifacts[0], baseline: $baseline[0], runUrl: $runUrl, preparedAt: $at,
               changeSets: $changeSets[0]
-            } + (if $pathsFile == "" then {changedPaths: "unknown"} else {changedPathsFile: $pathsFile} end)' \
+            } + (if $pathsFile == "" then {changedPaths: "unknown"} else {changedPathsFile: $pathsFile} end)
+              + (if $knownTemplates[0] == null then {} else {knownGoodTemplateSha256: $knownTemplates[0]} end)' \
             >"$work/prepare-input.json"
           release_cli prepare --input "$work/prepare-input.json" --output "$work/prepare-output.json"
           jq .record "$work/prepare-output.json" >"$work/record.json"

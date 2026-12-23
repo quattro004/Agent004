@@ -211,8 +211,38 @@ function resolveChangedPaths(input: Json, io: CliIo): readonly string[] | 'unkno
   return changedPaths;
 }
 
+const KNOWN_GOOD_MISMATCH = 'production does not match the known-good release';
+
+/**
+ * Whether the live templates are the ones the known-good release deployed. The templates carry
+ * the agent image URI and the site object keys, so a match means the artifacts match too. A
+ * missing or different hash for either stack is a mismatch: the known-good commit then cannot
+ * say what is live (a failed release may have changed it), so the caller must not diff from it.
+ */
+function liveMatchesKnownGood(known: unknown, baseline: unknown): boolean {
+  if (typeof known !== 'object' || known === null || Array.isArray(known)) {
+    throw new UsageError('"knownGoodTemplateSha256" must be an object');
+  }
+  const live: unknown =
+    typeof baseline === 'object' && baseline !== null
+      ? (baseline as Record<string, unknown>).deployedTemplateSha256
+      : undefined;
+  const liveMap =
+    typeof live === 'object' && live !== null ? (live as Record<string, unknown>) : {};
+  return (['MaxHeight-Agent', 'MaxHeight-Frontend'] as const).every((stack) => {
+    const expected = (known as Record<string, unknown>)[stack];
+    return typeof expected === 'string' && expected !== '' && expected === liveMap[stack];
+  });
+}
+
 function prepare(input: Json, io: CliIo): Outcome {
-  const { changeSets, changedPaths: _list, changedPathsFile: _file, ...base } = input;
+  const {
+    changeSets,
+    changedPaths: _list,
+    changedPathsFile: _file,
+    knownGoodTemplateSha256,
+    ...base
+  } = input;
   if (base.kind !== 'release') {
     throw new UsageError('prepare supports a forward release only; rollback is not supported yet');
   }
@@ -222,8 +252,15 @@ function prepare(input: Json, io: CliIo): Outcome {
   if (typeof changeSets !== 'object' || changeSets === null || Array.isArray(changeSets)) {
     throw new UsageError('"changeSets" must be an object');
   }
-  const changedPaths = resolveChangedPaths(input, io);
-  const classification = classify({ changeSets, changedPaths });
+  const listedPaths = resolveChangedPaths(input, io);
+  const mismatch =
+    knownGoodTemplateSha256 !== undefined &&
+    !liveMatchesKnownGood(knownGoodTemplateSha256, base.baseline);
+  const classification = classify({
+    changeSets,
+    changedPaths: mismatch ? 'unknown' : listedPaths,
+    ...(mismatch ? { unknownReason: KNOWN_GOOD_MISMATCH } : {}),
+  });
   const prepared = { ...base, classification, state: 'prepared' } as ReleaseRecord;
 
   if (

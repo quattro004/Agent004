@@ -140,6 +140,71 @@ describe('delivery CLI: prepare', () => {
     expect(h.out().latestCandidate).not.toBeNull();
   });
 
+  // PR #125 review, second batch, finding 2: after a partial or failed release the known-good
+  // commit may not describe what is live. If B deployed a persona change and failed
+  // verification, then C that restores A's persona diffs A to C and sees nothing, though the
+  // live behavior changes from B to C. The templates carry the image URI and the site keys, so
+  // a live template that is not the known-good release's means the commit cannot be trusted.
+  describe('a baseline that no longer matches the known-good release', () => {
+    const known = { 'MaxHeight-Agent': 'c'.repeat(64), 'MaxHeight-Frontend': 'c'.repeat(64) };
+
+    test('is prepared as a behavior change even when the diff shows no persona change', () => {
+      const h = harness({
+        'in.json': prepareInput({
+          knownGoodTemplateSha256: { ...known, 'MaxHeight-Agent': 'e'.repeat(64) },
+        }),
+      });
+
+      expect(h.run('prepare', '--input', 'in.json')).toBe(0);
+      expect(h.out().record.classification).toEqual({
+        class: 'behavior-change',
+        components: ['agent-image'],
+        reasons: ['production does not match the known-good release'],
+      });
+      expect(validateRecord(h.out().record)).toEqual([]);
+    });
+
+    test('also applies when the known-good release recorded no hash for a stack', () => {
+      const h = harness({
+        'in.json': prepareInput({ knownGoodTemplateSha256: { 'MaxHeight-Agent': 'c'.repeat(64) } }),
+      });
+
+      h.run('prepare', '--input', 'in.json');
+
+      expect(h.out().record.classification.reasons).toEqual([
+        'production does not match the known-good release',
+      ]);
+    });
+
+    test('is not an escalation when the live templates are the known-good release', () => {
+      const h = harness({ 'in.json': prepareInput({ knownGoodTemplateSha256: known }) });
+
+      h.run('prepare', '--input', 'in.json');
+
+      expect(h.out().record.classification.class).toBe('routine');
+    });
+
+    test('still refuses an infrastructure change, which escalation never softens', () => {
+      const h = harness({
+        'in.json': prepareInput({
+          knownGoodTemplateSha256: { ...known, 'MaxHeight-Agent': 'e'.repeat(64) },
+          changeSets: { ...noChanges, 'MaxHeight-Frontend': fixture('frontend-added-resource') },
+        }),
+      });
+
+      h.run('prepare', '--input', 'in.json');
+
+      expect(h.out().record.refusal.reason).toBe('infrastructure');
+    });
+
+    test('rejects a malformed known-good hash map instead of trusting the baseline', () => {
+      const h = harness({ 'in.json': prepareInput({ knownGoodTemplateSha256: 'nope' }) });
+
+      expect(h.run('prepare', '--input', 'in.json')).toBe(2);
+      expect(h.stderr()).toContain('"knownGoodTemplateSha256" must be an object');
+    });
+  });
+
   test.each([
     [
       'infrastructure',
