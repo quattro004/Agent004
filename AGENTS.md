@@ -130,6 +130,12 @@ Package-level commands:
 - **`aws ecr batch-delete-image` exits 0 and returns HTTP 200 with a `failures` list**; read the list (`ImageNotFound` is success).
 - `deployment: false` on the `prepare` and `release` environment jobs is **unverified** until the pilot: the OIDC `sub` claim and the approvals API are still to be observed (`specs/004-continuous-delivery/tasks.md` T063). Do not treat it as proven.
 - The stories and the review that found these are on the wiki's `Component-Release-Workflow` (draft until the pilot).
+- **`release.yml` does nothing unless the repository variable `RELEASE_ENABLED` is `'true'`**; the gate `if:` and the concurrency group both test it (C39).
+- **Every step that uses a lib helper sources `release-lib.sh` itself**, and a loop reads its list from a file on a dedicated fd, never from stdin or a process substitution (`release-workflow.test.ts`).
+- **The prepare role needs `ecr:DescribeRepositories`** on the bootstrap repository: the asset publisher resolves the repository URI before each push.
+- **A validation error never echoes a field name or value from a stored record**; the text reaches the public log.
+- **`prepare` trusts the known-good commit as the diff base only while production's live template hashes match it (C40); `plan-execute` rereads freshness itself (C41); the site archive carries an S3 `versionId` that `check-site-bundle` rechecks around the frontend stack (C42).** After that stack the check only detects.
+- **Cleanup deletes only images the repository listing shows with every tag `md-release-*` and outside the keep set; a release record can protect an image but never makes one deletable**, because the prepare role writes `candidates/` records (C43).
 
 ## Required engineering workflow
 

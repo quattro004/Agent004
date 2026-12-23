@@ -572,7 +572,7 @@ describe('delivery CLI: plan-execute', () => {
     });
 
     test('production changed under the candidate', () => {
-      const { currentBaseline } = planInput() as {
+      const { currentBaseline } = planInput() as unknown as {
         currentBaseline: { stackStatus: Record<string, string> };
       };
       const h = harness({
