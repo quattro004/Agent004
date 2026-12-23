@@ -44,7 +44,7 @@ These are owner-only steps. Every AWS step uses temporary credentials in environ
 
 3. **Confirm the OIDC subject format is still the default** (`gh api /repos/quattro004/Agent004/actions/oidc/customization/sub` returns `use_default: true`). If it is not, the role trust in [contracts/delivery-iam.md](./contracts/delivery-iam.md) must change first.
 
-4. **Keep `release.yml` disabled until the pilot passes** (`gh workflow disable release.yml` as soon as it merges). This is the FR-016 gate: nothing prepares on merge until the owner chooses to. During the pilot, enable it only while running a pilot step, and disable it again afterwards. Leave it enabled once §2 is complete.
+4. **Keep releases off until the pilot passes.** `release.yml` is on the moment it merges, and that merge's own CI run fires it, so the gate is a repository variable instead of a workflow setting: nothing prepares unless `RELEASE_ENABLED` is exactly `true`, and it does not exist until you create it (FR-016; PR #125's review, second batch, finding 1). During the pilot, run `gh variable set RELEASE_ENABLED --body true` only while running a pilot step, and `gh variable delete RELEASE_ENABLED` afterwards. Leave it set once §2 is complete.
 
 ## 2. Supervised pilot (FR-016)
 
@@ -86,8 +86,8 @@ A rollback past an infrastructure change deployed by hand is refused as `infrast
 
 ## 5. Pause and resume
 
-- **Pause**: `gh workflow disable release.yml`. Reject any run already waiting for approval.
-- **Resume**: `gh workflow enable release.yml`. The next green `main` commit prepares a candidate, or dispatch `prepare-latest`.
+- **Pause**: `gh variable delete RELEASE_ENABLED` (or `gh workflow disable release.yml`). Reject any run already waiting for approval.
+- **Resume**: `gh variable set RELEASE_ENABLED --body true` (and `gh workflow enable release.yml` if it was disabled). The next green `main` commit prepares a candidate, or dispatch `prepare-latest`.
 
 ## 6. Infrastructure changes
 

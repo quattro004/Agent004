@@ -152,7 +152,7 @@ packages/frontend/
    - The owner deploys both by hand with temporary credentials.
    - The owner creates the `production-prepare` and `production` environments.
 2. **Delivery logic (TDD)**: build the classifier, drift check, freshness checks, record, ECR cleanup and sanitizer against recorded fixtures.
-3. **Workflow**: write `release.yml`. Prepare only first: no `release` job, and the workflow disabled outside pilot steps. Then add the `release` job, which includes the verification steps. The `production` approval gate is never turned off (FR-001).
+3. **Workflow**: write `release.yml`. Prepare only first: no `release` job, and releases switched off by the `RELEASE_ENABLED` repository variable outside pilot steps (C39). Then add the `release` job, which includes the verification steps. The `production` approval gate is never turned off (FR-001).
 4. **Verification**: add the deployed Playwright config and the HTTP and runtime checks.
 5. **Pilot (FR-016)**:
    - Take the baseline inventory and resolve drift.

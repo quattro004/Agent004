@@ -117,7 +117,7 @@ Package-level commands:
 
 ## Releases and manual deploys
 
-- Releases of `MaxHeight-Agent` and `MaxHeight-Frontend` go through `.github/workflows/release.yml` (spec `specs/004-continuous-delivery`). It stays disabled (`gh workflow disable release.yml`) until the owner finishes the supervised pilot.
+- Releases of `MaxHeight-Agent` and `MaxHeight-Frontend` go through `.github/workflows/release.yml` (spec `specs/004-continuous-delivery`). It stays off (the repository variable `RELEASE_ENABLED` must be exactly `true`; it does not exist until the owner sets it) until the owner finishes the supervised pilot. The workflow is live the moment it merges, so `gh workflow disable` alone cannot stop the merge's own CI run. The gate job's `if:` and the concurrency group must both test it and stay equal (`release-workflow.test.ts`).
 - A manual deploy of Agent or Frontend must pass `--role-arn arn:aws:iam::<acct>:role/cdk-hnb659fds-cfn-exec-role-<acct>-us-west-2`. CloudFormation otherwise reuses the narrow service role stored on the stack, which cannot make every change.
 - Never pass or trust a `cdk-*` bootstrap role from a delivery role. The delivery roles must not be able to reach the bootstrap admin chain.
 - The two released stacks publish assets under the bucket key prefix `md-release/` and image tag prefix `md-release-` (`CliCredentialsStackSynthesizer` in `max-height-app.ts`); `prepare` may write the shared bootstrap bucket only under that prefix. In the release store `prepare` writes only `candidates/*` and `pointers/latest-candidate.json`, and only `release` may write `releases/*` and `pointers/known-good.json`. Do not widen either (`delivery-stack.test.ts`).

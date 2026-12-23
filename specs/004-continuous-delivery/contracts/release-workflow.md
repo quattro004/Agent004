@@ -18,7 +18,7 @@ Inputs for `workflow_dispatch`:
 | `confirm_hard_stop` | boolean | Default `false`. Required `true` to prepare while `CONTROL#HALT` exists (FR-021) |
 | `release_id`, `human_check` | string, choice | Only for `record-human-check`: the release and `pass` or `fail`             |
 
-Pause and resume (FR-021): disable or enable `release.yml` in GitHub (**Actions → Release → Disable workflow**, or `gh workflow disable release.yml`). Disabled workflows ignore new triggers. A run already waiting for approval is rejected by the owner, or expires after 30 days.
+Pause and resume (FR-021): delete or set the repository variable `RELEASE_ENABLED` (`gh variable delete RELEASE_ENABLED`, `gh variable set RELEASE_ENABLED --body true`). While it is not exactly `true` the gate job and every later job are skipped, and the run takes a concurrency group of its own. Disabling `release.yml` in GitHub (**Actions → Release → Disable workflow**) also stops new triggers. A run already waiting for approval is rejected by the owner, or expires after 30 days.
 
 ## Workflow-level settings
 

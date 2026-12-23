@@ -1,9 +1,12 @@
 # Continuous delivery to production (specs/004-continuous-delivery).
 #
-# DISABLED BY DEFAULT (FR-016). Right after this file merges, run:
-#     gh workflow disable release.yml
-# and enable it only for the supervised pilot (quickstart section 1, step 4).
-# Pause and resume later the same way. Nothing here is a spend-bearing call.
+# OFF UNTIL THE OWNER TURNS IT ON (FR-016). The gate job runs only while the repository
+# variable RELEASE_ENABLED is exactly 'true', and the variable does not exist when this file
+# merges, so the merge's own CI run (which fires this workflow before anyone could disable it)
+# does nothing. Turn it on for the supervised pilot (quickstart section 1, step 4):
+#     gh variable set RELEASE_ENABLED --body true
+# and off again with `gh variable delete RELEASE_ENABLED`. `gh workflow disable release.yml`
+# still stops new runs too. Nothing here is a spend-bearing call.
 #
 # Scope of this version (tasks.md C8 to C11): forward releases only. Rollback, the
 # human-check dispatch and the hard-stop confirmation are not built. There is no drift check.
@@ -33,13 +36,15 @@ permissions:
 # skip. If they shared the group, a failed CI run would silently cancel the one real candidate
 # waiting behind an approval (PR #125 review, finding 9). So a run that cannot prepare gets
 # a group of its own. Keep the condition in step with the gate job's `if:`; a dispatch from
-# another branch is refused by the gate step, so it stays out of the shared group too.
+# another branch is refused by the gate step, so it stays out of the shared group too, and so
+# does every run while RELEASE_ENABLED is off.
 concurrency:
   group: >-
-    ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' ||
+    ${{ (vars.RELEASE_ENABLED == 'true' &&
+    (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' ||
     github.event.workflow_run.conclusion == 'success' &&
     github.event.workflow_run.event == 'push' &&
-    github.event.workflow_run.head_repository.full_name == github.repository)
+    github.event.workflow_run.head_repository.full_name == github.repository))
     && 'max-height-production' || format('release-ignored-{0}', github.run_id) }}
   cancel-in-progress: false
 
@@ -59,10 +64,11 @@ jobs:
   gate:
     name: Check CI for the commit
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      vars.RELEASE_ENABLED == 'true' &&
+      (github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_repository.full_name == github.repository)
+      github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     permissions:

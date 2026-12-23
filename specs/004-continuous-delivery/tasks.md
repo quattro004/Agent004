@@ -55,6 +55,7 @@
 | C36 | **Finding 16: a long CDK logical ID no longer crashes the refusal summary.** The secret-shaped-token scan refused any identifier of 32 or more characters, so `ExecutionRoleDefaultPolicy1234ABCD` broke the most common refusal. Only the structured `MaxHeight-(Agent|Frontend): <id>` label `classify.ts` writes is exempt from that one scan; ARN, email, key and account-ID scans still see it, and a secret-shaped token in free text is still refused. | PR #125 review 2026-12-23 |
 | C37 | **Finding 17: the site marker is a content hash, not the commit SHA the plan proposed.** A SHA changes the site asset hash and the `BucketDeployment` `SourceObjectKeys` on every commit, so nothing could ever classify as a no-op and every docs, spec or wiki merge would need approval. `release.json` holds a SHA-256 over every file the site serves (path and content, sorted), excluding `max-height-build.json` and `release.json`; the record carries `artifacts.siteMarker`, and verify requires `/release.json` on the live site to equal it. The owner chose this option. CloudFront invalidation of `/release.json` is confirmed in code only (T063). | PR #125 review 2026-12-23 |
 | C38 | **Finding 18: the foundation deploy's diff gate is passable.** Without `-c publishSite=true` the stack has no `SiteContent` resource, and the `md-release` prefixes change the runtime `ContainerUri`, `SiteContent` `SourceObjectKeys` and a Lambda `Code.S3Key` by design. Quickstart §1, research R4 and T011 now build the frontend as the release does, pass `publishSite`, and expect only those asset-reference changes. | PR #125 review 2026-12-23 |
+| C39 | **Second batch, finding 1: the FR-016 gate is a repository variable, not `gh workflow disable`.** A workflow is live the moment it merges, and the merge's own CI run fires `workflow_run` before the owner can disable it. The gate job's `if:` and the concurrency group both require `vars.RELEASE_ENABLED == 'true'` (unset means off) and are held equal by `release-workflow.test.ts`; a skipped run takes `release-ignored-<run_id>`. Disabling the workflow still stops new triggers. C3, T026 and T046 are corrected. FR-016 and FR-021 gain the variable. | PR #125 review, second batch, finding 1 |
 
 ## Path conventions
 
@@ -156,7 +157,7 @@
   - Classify, then write the record and `latest-candidate.json` with conditional writes.
   - Archive the Agent and Frontend templates and manifests only (`data-model.md` `assembly`).
 
-  Land it with no `release` job first (plan phase 3). As soon as it merges, disable it with `gh workflow disable release.yml`. It stays disabled outside pilot steps until T052 (FR-016 gate, quickstart §1 step 4). Check: enable it, dispatch `prepare-latest`, and confirm a `prepared` record and change sets exist and production is unchanged (FR-002); then disable it again.
+  Land it with no `release` job first (plan phase 3). It is off until the owner sets the repository variable `RELEASE_ENABLED` to `true` (FR-016 gate, quickstart §1 step 4; C39), because `gh workflow disable release.yml` cannot stop the merge's own CI run from firing it. Check: set the variable, dispatch `prepare-latest`, and confirm a `prepared` record and change sets exist and production is unchanged (FR-002); then delete the variable again.
 - [x] T027 [US1] Add the `release` job to `release.yml` (`contracts/release-workflow.md` steps 2–6):
   - re-run `pnpm audit --audit-level=moderate` (FR-006);
   - re-check freshness, including the `main`-head check for forward releases (T017);
@@ -240,7 +241,7 @@
   - the release-time hard-stop re-check honors a confirmation recorded at preparation, and refuses when the halt appeared after preparation without one;
   - `record-human-check` writes only `confirmations.humanCheck` for an existing release ID. An unknown ID exits non-zero, which fails the run; it is not a refusal (T050 relies on this).
 - [ ] T045 [US5] GREEN: Implement until T044 passes. Wire the `CONTROL#HALT` `GetItem` into `prepare`, and re-check it in `release`. Add the `record-human-check` dispatch path in `production-prepare` (`contracts/release-workflow.md`). Check: the dispatch in T050 writes the confirmation.
-- [ ] T046 [US5] Pause and resume drill (quickstart, pause/resume). Run `gh workflow disable release.yml`, merge a trivial change and confirm no `release.yml` run. Then run `gh workflow enable release.yml` and dispatch `prepare-latest`. Until T052, run `gh workflow disable release.yml` again afterwards (FR-016 gate).
+- [ ] T046 [US5] Pause and resume drill (quickstart, pause/resume). Run `gh variable delete RELEASE_ENABLED`, merge a trivial change and confirm the `release.yml` run skips every job. Then run `gh variable set RELEASE_ENABLED --body true` and dispatch `prepare-latest`. Until T052, delete the variable again afterwards (FR-016 gate; C39).
 
 ---
 

@@ -68,6 +68,42 @@ describe('release.yml shell steps', () => {
   });
 });
 
+// The workflow is on the moment it merges, and that merge's own CI run fires it before anyone
+// can disable it, so a repository variable that is off by default is the gate (FR-016; PR #125
+// review, second batch, finding 1). A run the gate skips must also stay out of the shared
+// concurrency group, or it could replace the one real candidate waiting behind an approval
+// (finding 9 of the first batch), so the two conditions are held equal.
+describe('release.yml enablement', () => {
+  const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
+  const gateCondition = flat(
+    /^ {2}gate:\n[\s\S]*?\n {4}if: >-\n([\s\S]*?)\n {4}runs-on:/m.exec(workflow)![1],
+  );
+  const groupExpression = flat(
+    /^ {2}group: >-\n([\s\S]*?)\n {2}cancel-in-progress/m.exec(workflow)![1],
+  );
+  const ENABLED = "vars.RELEASE_ENABLED == 'true'";
+
+  test('the gate job runs only when the repository variable switches releases on', () => {
+    expect(gateCondition).toContain(ENABLED);
+  });
+
+  test('a run the gate would skip never joins the shared concurrency group', () => {
+    expect(groupExpression).toContain(ENABLED);
+  });
+
+  test('every comparison the gate makes is also made by the concurrency group', () => {
+    const clauses = gateCondition
+      .split(/ && | \|\| /)
+      .map((clause) => clause.replace(/[()]/g, '').trim())
+      .filter((clause) => clause.includes('=='));
+
+    expect(clauses.length).toBeGreaterThanOrEqual(4);
+    expect(
+      clauses.filter((clause) => !groupExpression.replace(/[()]/g, '').includes(clause)),
+    ).toEqual([]);
+  });
+});
+
 // `errexit` is off for a command that feeds a loop through process substitution, so a failed
 // `jq` there leaves the loop empty and the step carries on as if nothing had been listed. A
 // list is written to a file at the top level (where `errexit` applies) and read on a dedicated
