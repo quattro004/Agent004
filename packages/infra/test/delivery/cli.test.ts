@@ -176,6 +176,89 @@ describe('delivery CLI: prepare', () => {
 
     expect(h.out().record.refusal.reason).toBe('infrastructure');
   });
+
+  // PR #125 review, finding 1: the workflow used to build the list inside `$(...)`, where a
+  // failed `git diff` yielded `[]` and a persona change slipped through as routine. The paths
+  // now arrive as the raw `git diff -z` file, and anything but a complete file is an error.
+  describe('changedPathsFile (a NUL-separated git diff -z file)', () => {
+    const fileInput = (overrides: Record<string, unknown> = {}) =>
+      prepareInput({ changedPaths: undefined, changedPathsFile: 'paths.bin', ...overrides });
+
+    test('a persona path in the file makes a behavior change', () => {
+      const h = harness({
+        'in.json': fileInput(),
+        'paths.bin': 'README.md\0packages/agent/src/personality/persona.ts\0',
+      });
+
+      expect(h.run('prepare', '--input', 'in.json')).toBe(0);
+      expect(h.out().record.classification).toEqual({
+        class: 'behavior-change',
+        components: ['agent-image'],
+        reasons: ['system prompt or persona source changed'],
+      });
+    });
+
+    test('a path with a space or a newline is read whole, not split', () => {
+      const h = harness({
+        'in.json': fileInput(),
+        'paths.bin': 'docs/a b.md\0packages/agent/src/personality/a\nb.ts\0',
+      });
+
+      expect(h.run('prepare', '--input', 'in.json')).toBe(0);
+      // The newline inside a persona-directory name is an unreadable path, so it fails closed.
+      expect(h.out().record.refusal.reason).toBe('infrastructure');
+    });
+
+    test('other paths leave a routine candidate routine', () => {
+      const h = harness({ 'in.json': fileInput(), 'paths.bin': 'README.md\0docs/x.md\0' });
+
+      expect(h.run('prepare', '--input', 'in.json')).toBe(0);
+      expect(h.out().record.classification.class).toBe('routine');
+    });
+
+    test('an empty file means no changed paths', () => {
+      const h = harness({ 'in.json': fileInput(), 'paths.bin': '' });
+
+      expect(h.run('prepare', '--input', 'in.json')).toBe(0);
+      expect(h.out().record.classification.class).toBe('routine');
+    });
+
+    test('a file that cannot be read is an error, never an empty list', () => {
+      const h = harness({ 'in.json': fileInput() });
+
+      expect(h.run('prepare', '--input', 'in.json')).toBe(2);
+      expect(h.stderr()).toContain('"changedPathsFile" could not be read');
+      expect(h.stdout()).toBe('');
+    });
+
+    test('a file cut off mid-path is an error, because the rest could be a persona path', () => {
+      const h = harness({
+        'in.json': fileInput(),
+        'paths.bin': 'README.md\0packages/agent/src/personal',
+      });
+
+      expect(h.run('prepare', '--input', 'in.json')).toBe(2);
+      expect(h.stderr()).toContain('"changedPathsFile" is incomplete');
+      expect(h.stdout()).toBe('');
+    });
+
+    test('a list and a file together are ambiguous, so they are an error', () => {
+      const h = harness({
+        'in.json': fileInput({ changedPaths: ['README.md'] }),
+        'paths.bin': 'README.md\0',
+      });
+
+      expect(h.run('prepare', '--input', 'in.json')).toBe(2);
+      expect(h.stderr()).toContain('only one of "changedPaths" and "changedPathsFile"');
+    });
+
+    test('a file that is not a path string is an error', () => {
+      const h = harness({ 'in.json': fileInput({ changedPathsFile: 7 }) });
+
+      expect(h.run('prepare', '--input', 'in.json')).toBe(2);
+      expect(h.stderr()).toContain('"changedPathsFile" must be a file path');
+    });
+  });
 });
 
 describe('delivery CLI: check-release', () => {

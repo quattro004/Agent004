@@ -70,7 +70,7 @@ export function runCli(argv: readonly string[], io: CliIo): number {
       );
     }
     const input = readInput(flags, io);
-    const outcome = HANDLERS[command as Command](input);
+    const outcome = HANDLERS[command as Command](input, io);
     const text = `${JSON.stringify(outcome.result, null, 2)}\n`;
     const output = flagValue(flags, '--output');
     if (output) io.writeFile(output, text);
@@ -148,7 +148,7 @@ function optionalPointer<T>(
   return value as T;
 }
 
-const HANDLERS: Record<Command, (input: Json) => Outcome> = {
+const HANDLERS: Record<Command, (input: Json, io: CliIo) => Outcome> = {
   prepare,
   'check-release': checkRelease,
   record: recordCommand,
@@ -158,22 +158,55 @@ const HANDLERS: Record<Command, (input: Json) => Outcome> = {
   'check-aws-cli': checkAwsCli,
 };
 
-function prepare(input: Json): Outcome {
-  const { changeSets, changedPaths, ...base } = input;
-  if (base.kind !== 'release') {
-    throw new UsageError('prepare supports a forward release only; rollback is not supported yet');
+/**
+ * The paths changed since the deployed commit: a list, "unknown" (pilot), or the raw output of
+ * `git diff -z --name-only` in a file. A file is read strictly because an empty or cut-off one
+ * must never be mistaken for "nothing changed": a persona path could be in the missing part.
+ */
+function resolveChangedPaths(input: Json, io: CliIo): readonly string[] | 'unknown' {
+  const { changedPaths, changedPathsFile } = input;
+  if (changedPaths !== undefined && changedPathsFile !== undefined) {
+    throw new UsageError('Give only one of "changedPaths" and "changedPathsFile"');
   }
-  if (changeSets === undefined || changedPaths === undefined) {
-    throw new UsageError('The input needs "changeSets" and "changedPaths"');
+  if (changedPathsFile !== undefined) {
+    if (typeof changedPathsFile !== 'string' || changedPathsFile === '') {
+      throw new UsageError('"changedPathsFile" must be a file path');
+    }
+    let text: string;
+    try {
+      text = io.readFile(changedPathsFile);
+    } catch {
+      throw new UsageError('The "changedPathsFile" could not be read');
+    }
+    if (text === '') return [];
+    if (!text.endsWith('\0')) {
+      throw new UsageError('The "changedPathsFile" is incomplete: its last path is not terminated');
+    }
+    return text.slice(0, -1).split('\0');
   }
-  if (typeof changeSets !== 'object' || changeSets === null || Array.isArray(changeSets)) {
-    throw new UsageError('"changeSets" must be an object');
+  if (changedPaths === undefined) {
+    throw new UsageError('The input needs "changedPaths" or "changedPathsFile"');
   }
   const listOfStrings =
     Array.isArray(changedPaths) && changedPaths.every((path) => typeof path === 'string');
   if (changedPaths !== 'unknown' && !listOfStrings) {
     throw new UsageError('"changedPaths" must be a list of strings, or "unknown"');
   }
+  return changedPaths;
+}
+
+function prepare(input: Json, io: CliIo): Outcome {
+  const { changeSets, changedPaths: _list, changedPathsFile: _file, ...base } = input;
+  if (base.kind !== 'release') {
+    throw new UsageError('prepare supports a forward release only; rollback is not supported yet');
+  }
+  if (changeSets === undefined) {
+    throw new UsageError('The input needs "changeSets"');
+  }
+  if (typeof changeSets !== 'object' || changeSets === null || Array.isArray(changeSets)) {
+    throw new UsageError('"changeSets" must be an object');
+  }
+  const changedPaths = resolveChangedPaths(input, io);
   const classification = classify({ changeSets, changedPaths });
   const prepared = { ...base, classification, state: 'prepared' } as ReleaseRecord;
 

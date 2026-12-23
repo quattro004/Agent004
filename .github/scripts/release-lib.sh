@@ -33,22 +33,6 @@ mask_value() {
   echo "::add-mask::$1"
 }
 
-# changed_paths <before> <commit>: a JSON array of the paths changed between two commits.
-# Paths come NUL-separated with quoting turned off, so a path with unusual characters
-# cannot be rewritten into something else (a quoted path could otherwise hide a change
-# under packages/agent/src/personality/). Renames are reported as a delete plus an add.
-changed_paths() {
-  local list paths path
-  list="$(mktemp)"
-  git -c core.quotePath=false diff --no-renames --name-only -z "$1" "$2" >"$list"
-  paths='[]'
-  while IFS= read -r -d '' path; do
-    paths="$(jq -c --arg p "$path" '. + [$p]' <<<"$paths")"
-  done <"$list"
-  rm -f "$list"
-  echo "$paths"
-}
-
 # require_aws_cli: the release store uses conditional writes (`s3api put-object --if-match`),
 # which need AWS CLI v2 2.22.5 or later. Fails here, at the start of the job, with a clear
 # message rather than part-way through a release. The version rule is lib/delivery/aws-cli-version.ts.

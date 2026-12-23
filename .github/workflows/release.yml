@@ -234,7 +234,7 @@ jobs:
           # Where production is now: the known-good pointer, then the live baseline.
           known_id=""
           before="unknown"
-          changed='"unknown"'
+          paths_file=""
           if store_get_optional pointers/known-good.json "$work/known-good.json"; then
             known_id="$(jq -r .current "$work/known-good.json")"
             store_get_optional "releases/$known_id/record.json" "$work/known-record.json" || {
@@ -243,7 +243,14 @@ jobs:
             }
             before="$(jq -r .commit "$work/known-record.json")"
             require_value "the known-good commit" "$before"
-            changed="$(changed_paths "$before" "$COMMIT")"
+            # The paths changed since production, NUL-separated with quoting off, so a path with
+            # unusual characters cannot be rewritten into something else (a quoted path could hide
+            # a change under packages/agent/src/personality/). Renames are a delete plus an add.
+            # This runs at the top level of the step on purpose: inside $( ) errexit is off, so a
+            # failed diff used to become an empty list and a persona change looked routine (PR #125
+            # review). Here a failed diff stops the job; the CLI rejects a missing or cut-off file.
+            paths_file="$work/changed-paths.bin"
+            git -c core.quotePath=false diff --no-renames --name-only -z "$before" "$COMMIT" >"$paths_file"
           fi
           read_baseline "$known_id" >"$work/baseline.json"
 
@@ -294,13 +301,14 @@ jobs:
 
           jq -n --arg id "$RELEASE_ID" --arg commit "$COMMIT" --arg before "$before" \
             --arg runUrl "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-            --arg at "$PREPARED_AT" --argjson changed "$changed" \
+            --arg at "$PREPARED_AT" --arg pathsFile "$paths_file" \
             --slurpfile artifacts "$work/artifacts.json" --slurpfile baseline "$work/baseline.json" \
             --slurpfile changeSets "$work/changesets.json" '{
               releaseId: $id, kind: "release", commit: $commit, deployedCommitBefore: $before,
               artifacts: $artifacts[0], baseline: $baseline[0], runUrl: $runUrl, preparedAt: $at,
-              changeSets: $changeSets[0], changedPaths: $changed
-            }' >"$work/prepare-input.json"
+              changeSets: $changeSets[0]
+            } + (if $pathsFile == "" then {changedPaths: "unknown"} else {changedPathsFile: $pathsFile} end)' \
+            >"$work/prepare-input.json"
           release_cli prepare --input "$work/prepare-input.json" --output "$work/prepare-output.json"
           jq .record "$work/prepare-output.json" >"$work/record.json"
 
