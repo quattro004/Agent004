@@ -415,15 +415,13 @@ jobs:
           source .github/scripts/release-lib.sh
           require_aws_cli
 
-      # Step 1: who approved, read before any credentials exist.
-      - name: Read the approvals
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" >"$RUNNER_TEMP/approvals.json"
-          gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha >"$RUNNER_TEMP/main-head.txt"
-          if [ ! -s "$RUNNER_TEMP/approvals.json" ] || [ ! -s "$RUNNER_TEMP/main-head.txt" ]; then
-            echo "The approvals or the main head could not be read." >&2
-            exit 1
-          fi
+      # The two slow steps run first, so the main head and the baseline are read after them,
+      # in the check step, with only the deployment call before Execute (PR #125 review,
+      # finding 2). The browser is installed here, outside the verification budget, and
+      # before any production change.
+      - name: Install the smoke-test browser
+        timeout-minutes: 10
+        run: pnpm --filter @max-height/frontend exec playwright install --with-deps chromium >/dev/null 2>&1
 
       # Step 2: the dependency audit again, so an advisory published since CI is caught (FR-006).
       - name: Audit dependencies
@@ -433,6 +431,15 @@ jobs:
             echo "passed=true" >>"$GITHUB_OUTPUT"
           else
             echo "passed=false" >>"$GITHUB_OUTPUT"
+          fi
+
+      # Step 1: who approved, read before any credentials exist.
+      - name: Read the approvals
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" >"$RUNNER_TEMP/approvals.json"
+          if [ ! -s "$RUNNER_TEMP/approvals.json" ]; then
+            echo "The approvals could not be read." >&2
+            exit 1
           fi
 
       - name: Assume the release role
@@ -476,6 +483,10 @@ jobs:
           fi
           store_get_optional pointers/latest-candidate.json "$work/latest.json" || echo 'null' >"$work/latest.json"
           read_baseline "$known_id" >"$work/baseline.json"
+          # The main head is read here, beside the baseline and after the slow audit and browser
+          # install, so a merge that landed meanwhile is seen (finding 2).
+          main_head="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          require_value "the main head" "$main_head"
 
           # A component's change set must still exist (FR-005).
           missing='[]'
@@ -491,7 +502,7 @@ jobs:
 
           jq -n --slurpfile record "$work/record.json" --slurpfile approvals "$RUNNER_TEMP/approvals.json" \
             --slurpfile latest "$work/latest.json" --slurpfile baseline "$work/baseline.json" \
-            --arg owner "$GITHUB_REPOSITORY_OWNER" --arg head "$(cat "$RUNNER_TEMP/main-head.txt")" \
+            --arg owner "$GITHUB_REPOSITORY_OWNER" --arg head "$main_head" \
             --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson missing "$missing" \
             --arg recordSha "$record_sha" --arg expectedSha "$EXPECTED_RECORD_SHA256" \
             --argjson audit "$AUDIT_PASSED" '{
@@ -549,13 +560,6 @@ jobs:
               auto_merge: false, required_contexts: [], production_environment: true
             }' | gh api "repos/$GITHUB_REPOSITORY/deployments" --input - --jq .id)"
           echo "id=$id" >>"$GITHUB_OUTPUT"
-
-      # The smoke-test browser is installed before production changes and before the
-      # verification clock starts, so the 15-minute budget below covers only verification.
-      - name: Install the smoke-test browser
-        if: steps.check.outputs.proceed == 'true'
-        timeout-minutes: 10
-        run: pnpm --filter @max-height/frontend exec playwright install --with-deps chromium >/dev/null 2>&1
 
       # Step 4: execute the staged change sets, MaxHeight-Agent first. A failure in either
       # leaves known-good where it was, even if MaxHeight-Agent is already live.
