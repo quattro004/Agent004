@@ -12,6 +12,7 @@ import { describeAwsError } from './aws-error.js';
 import { classify, type StackName } from './classify.js';
 import { computeDeleteSet, type CleanupInput } from './cleanup.js';
 import { checkFreshness } from './freshness.js';
+import { checkImageDeletion } from './image-delete.js';
 import { inFlightRuns } from './in-flight.js';
 import {
   RecordError,
@@ -58,6 +59,7 @@ const COMMANDS = [
   'verify',
   'probe-url',
   'cleanup',
+  'check-image-delete',
   'in-flight-runs',
   'check-aws-cli',
   'describe-aws-error',
@@ -166,6 +168,7 @@ const HANDLERS: Record<Command, (input: Json, io: CliIo) => Outcome> = {
   verify,
   'probe-url': probeUrl,
   cleanup,
+  'check-image-delete': checkImageDelete,
   'in-flight-runs': inFlightRunsCommand,
   'check-aws-cli': checkAwsCli,
   'describe-aws-error': describeAwsErrorCommand,
@@ -456,6 +459,18 @@ function cleanup(input: Json): Outcome {
     deployedDigest: input.deployedDigest ?? null,
   } as CleanupInput);
   return { ok: true, result: { digests } };
+}
+
+function checkImageDelete(input: Json): Outcome {
+  try {
+    const check = checkImageDeletion(input.response);
+    return { ok: check.ok, result: check };
+  } catch (error) {
+    // A response that cannot be read is bad input, never a clean cleanup; the message names no value.
+    throw new UsageError(
+      error instanceof Error ? error.message : 'The delete response was refused',
+    );
+  }
 }
 
 function inFlightRunsCommand(input: Json): Outcome {

@@ -991,6 +991,55 @@ describe('delivery CLI: probe-url (PR #125 review, finding 13)', () => {
   });
 });
 
+describe('delivery CLI: check-image-delete (PR #125 review, finding 15)', () => {
+  const digest = `sha256:${'b'.repeat(64)}`;
+
+  test('a clean response exits 0', () => {
+    const h = harness({ 'in.json': { response: { imageIds: [{ imageDigest: digest }] } } });
+
+    expect(h.run('check-image-delete', '--input', 'in.json')).toBe(0);
+    expect(h.out()).toMatchObject({ ok: true, failures: [] });
+  });
+
+  test('a per-image failure exits 1 and says which code, without the reason', () => {
+    const h = harness({
+      'in.json': {
+        response: {
+          failures: [
+            {
+              failureCode: 'KmsError',
+              failureReason: 'arn:aws:kms:us-west-2:123456789012:key/x',
+              imageId: { imageDigest: digest },
+            },
+          ],
+        },
+      },
+    });
+
+    expect(h.run('check-image-delete', '--input', 'in.json')).toBe(1);
+    expect(h.out().message).toBe('Cleanup could not delete 1 image: KmsError (1).');
+    expect(h.stdout()).not.toContain('123456789012');
+  });
+
+  test('a response it cannot read exits 2, so cleanup is never reported clean', () => {
+    const h = harness({ 'in.json': { response: { failures: 'none' } } });
+
+    expect(h.run('check-image-delete', '--input', 'in.json')).toBe(2);
+    expect(h.stderr()).toContain('The delete response could not be read');
+  });
+
+  // An empty answer from aws becomes a null response; that must read as unreadable, not as a missing flag.
+  test.each([
+    ['no response', {}],
+    ['a null response', { response: null }],
+  ])('%s exits 2 and says the response could not be read', (_name, input) => {
+    const h = harness({ 'in.json': input });
+
+    expect(h.run('check-image-delete', '--input', 'in.json')).toBe(2);
+    expect(h.stderr()).toContain('The delete response could not be read');
+  });
+});
+
 describe('delivery CLI: in-flight-runs (PR #125 review, finding 11)', () => {
   test('names the runs behind stranded records and leaves this run out', () => {
     const h = harness({

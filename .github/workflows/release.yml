@@ -960,7 +960,10 @@ jobs:
           # batch-delete-image accepts at most 100 images per call.
           jq -c '.digests | [range(0; length; 100) as $i | .[$i:$i+100]] | .[]' \
             "$work/cleanup-output.json" >"$work/batches.jsonl"
-          while IFS= read -r batch; do
+          failed=0
+          # The batches come in on fd 3: the commands in the loop (release_cli, aws) must not be
+          # able to read the list from stdin and quietly leave later batches undeleted.
+          while IFS= read -r batch <&3; do
             [ -n "$batch" ] || continue
             if ! jq -e 'length > 0 and length <= 100 and all(.[]; type == "string" and test("^sha256:[0-9a-f]{64}$"))' \
               <<<"$batch" >/dev/null; then
@@ -980,6 +983,16 @@ jobs:
             if [ "$ids" != '[]' ]; then
               jq -n --arg repo "$repository" --argjson ids "$ids" \
                 '{repositoryName: $repo, imageIds: $ids}' >"$work/delete.json"
-              aws ecr batch-delete-image --cli-input-json "file://$work/delete.json" >/dev/null
+              aws_run "Deleting old agent images" ecr batch-delete-image \
+                --cli-input-json "file://$work/delete.json" >"$work/delete-response.json"
+              jq -n --slurpfile r "$work/delete-response.json" '{response: $r[0]}' >"$work/delete-check.json"
+              # The call exits 0 even when it deleted nothing; the per-image failures are in its
+              # response (PR #125 review, finding 15). Every batch is tried, then the step fails.
+              rm -f "$work/delete-check-output.json"
+              if ! release_cli check-image-delete --input "$work/delete-check.json" --output "$work/delete-check-output.json"; then
+                if [ -s "$work/delete-check-output.json" ]; then jq -r .message "$work/delete-check-output.json" >&2; fi
+                failed=1
+              fi
             fi
-          done <"$work/batches.jsonl"
+          done 3<"$work/batches.jsonl"
+          [ "$failed" -eq 0 ] || exit 1
