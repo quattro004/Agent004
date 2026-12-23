@@ -239,6 +239,21 @@ describe('MaxHeight-Delivery: permissions (delivery-iam.md properties 2-6 and 8)
     expect(wildcard.map(({ s }) => asArray(s.Action))).toEqual([['ecr:GetAuthorizationToken']]);
   });
 
+  // PR #125 review (second batch), finding 7: the CDK asset publisher resolves the repository URI
+  // with DescribeRepositories before every image push (cdk-assets container-images handler,
+  // `repositoryUri`), and rethrows any error but RepositoryNotFound, so without it staging the
+  // agent image fails with AccessDenied.
+  test('prepare can describe the bootstrap repository, and only that repository', () => {
+    const describers = allStatements().filter(({ s }) =>
+      asArray(s.Action).includes('ecr:DescribeRepositories'),
+    );
+
+    expect(describers.map(({ name }) => name)).toEqual([PREPARE]);
+    expect(asArray(describers[0].s.Resource).map(arnText)).toEqual([
+      'arn:aws:ecr:us-west-2:<acct>:repository/cdk-hnb659fds-container-assets-<acct>-us-west-2',
+    ]);
+  });
+
   // Property 4: `release` executes what `prepare` staged. It cannot stage anything or hand a
   // role to a service, so it cannot run a change set of its own making.
   test('the release role has no CreateChangeSet and no PassRole', () => {

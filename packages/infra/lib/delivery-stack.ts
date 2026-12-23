@@ -252,6 +252,8 @@ export class DeliveryStack extends cdk.Stack {
           'ecr:PutImage',
           'ecr:BatchGetImage',
           'ecr:DescribeImages',
+          // The asset publisher resolves the repository URI before each push.
+          'ecr:DescribeRepositories',
         ],
         resources: [this.bootstrapRepositoryArn],
       }),
