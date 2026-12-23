@@ -120,8 +120,16 @@ Package-level commands:
 - Releases of `MaxHeight-Agent` and `MaxHeight-Frontend` go through `.github/workflows/release.yml` (spec `specs/004-continuous-delivery`). It stays disabled (`gh workflow disable release.yml`) until the owner finishes the supervised pilot.
 - A manual deploy of Agent or Frontend must pass `--role-arn arn:aws:iam::<acct>:role/cdk-hnb659fds-cfn-exec-role-<acct>-us-west-2`. CloudFormation otherwise reuses the narrow service role stored on the stack, which cannot make every change.
 - Never pass or trust a `cdk-*` bootstrap role from a delivery role. The delivery roles must not be able to reach the bootstrap admin chain.
-- The two released stacks publish assets under the bucket key prefix `md-release/` and image tag prefix `md-release-` (`CliCredentialsStackSynthesizer` in `max-height-app.ts`); `prepare` may write the shared bootstrap bucket only under that prefix, and only `release` may write `pointers/known-good.json`. Do not widen either (`delivery-stack.test.ts`).
+- The two released stacks publish assets under the bucket key prefix `md-release/` and image tag prefix `md-release-` (`CliCredentialsStackSynthesizer` in `max-height-app.ts`); `prepare` may write the shared bootstrap bucket only under that prefix. In the release store `prepare` writes only `candidates/*` and `pointers/latest-candidate.json`, and only `release` may write `releases/*` and `pointers/known-good.json`. Do not widen either (`delivery-stack.test.ts`).
 - Infrastructure stacks (`MaxHeight-Cognito`, `MaxHeight-Delivery`, budget and hard stop) stay a manual deploy; the workflow never touches them.
+- **Decisions live in the tested CLI** (`packages/infra/lib/delivery/`, exit 0 ok, 1 refusal, 2 bad input). `release.yml` and `.github/scripts/release-lib.sh` stay thin glue, and neither is linted or unit tested. Call AWS through `aws_run`, write and read records through `record_put`/`record_get` (the ETag chain), and give a `while read` loop its input on fd 3 (`<&3`) so `aws` and `gh` cannot swallow it.
+- **`errexit` is off inside `$(...)`, `if` conditions and `&&`/`||` lists.** A read that feeds a decision (`git diff`, a store read) must run at the step's top level, write to a file, and let the CLI treat a missing file as an error. A failed `git diff` in `$(...)` once classified a persona change as routine.
+- **Never pass an ARN between jobs as a job output.** The runner drops any output containing a masked value, and the account ID is masked; pass the change set UUID.
+- **Only a run that can prepare joins the `max-height-production` concurrency group**; every other run takes `release-ignored-<run_id>`, so a skipped run cannot replace the one pending candidate. Keep the group expression equal to the `gate` job's `if:`.
+- **The site marker (`release.json`) is a content hash, not the commit SHA.** A SHA would change the site asset hash on every commit and defeat no-op classification.
+- **`aws ecr batch-delete-image` exits 0 and returns HTTP 200 with a `failures` list**; read the list (`ImageNotFound` is success).
+- `deployment: false` on the `prepare` and `release` environment jobs is **unverified** until the pilot: the OIDC `sub` claim and the approvals API are still to be observed (`specs/004-continuous-delivery/tasks.md` T063). Do not treat it as proven.
+- The stories and the review that found these are on the wiki's `Component-Release-Workflow` (draft until the pilot).
 
 ## Required engineering workflow
 
