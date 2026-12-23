@@ -200,7 +200,19 @@ jobs:
       - name: Build the site
         env:
           MAX_HEIGHT_DEPLOY: '1'
-        run: pnpm --filter @max-height/frontend run build >"$RUNNER_TEMP/site-build.log" 2>&1
+        run: |
+          source .github/scripts/release-lib.sh
+          if ! pnpm --filter @max-height/frontend run build >"$RUNNER_TEMP/site-build.log" 2>&1; then
+            # Kept in the private release store for the owner, like the cdk log; never echoed. The
+            # runner is discarded, so without this a failed build left nothing to read (PR #125
+            # review, finding 10).
+            if aws_run "Archiving the site build log" s3 cp "$RUNNER_TEMP/site-build.log" "s3://$RELEASE_STORE/candidates/$RELEASE_ID/logs/site-build.log" >/dev/null; then
+              echo "The site build failed; its log is in the release store." >&2
+            else
+              echo "The site build failed, and its log could not be archived." >&2
+            fi
+            exit 1
+          fi
 
       # CDK output goes to files, never to the public log (research R13). Each stack is
       # staged on its own because --role-arn names one service role per call.
