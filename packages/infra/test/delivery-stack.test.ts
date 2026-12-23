@@ -285,14 +285,22 @@ describe('MaxHeight-Delivery: permissions (delivery-iam.md properties 2-6 and 8)
         .sort();
     const BOOTSTRAP = 'arn:aws:s3:::cdk-hnb659fds-assets-<acct>-us-west-2';
 
-    test('prepare publishes assets under md-release/ only, and writes its own records and pointer', () => {
+    test('prepare publishes assets under md-release/ only, and writes its own candidates and pointer', () => {
       expect(puts(PREPARE)).toEqual(
         [
           `${BOOTSTRAP}/md-release/*`,
+          '<store>/candidates/*',
           '<store>/pointers/latest-candidate.json',
-          '<store>/releases/*',
         ].sort(),
       );
+    });
+
+    // PR #125 review, finding 6: a record under releases/ is written by release after approval,
+    // and persona escalation and the cleanup keep-set trust it. prepare, which has no reviewer,
+    // must not be able to rewrite one.
+    test('prepare cannot write under releases/, where approved records live', () => {
+      expect(puts(PREPARE).filter((r) => r.startsWith('<store>/releases/'))).toEqual([]);
+      expect(puts(RELEASE)).toContain('<store>/releases/*');
     });
 
     test('only release can write the known-good pointer', () => {

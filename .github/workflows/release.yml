@@ -217,8 +217,9 @@ jobs:
               -c publishSite=true -c "budgetAlertEmail=$BUDGET_ALERT_EMAIL" \
               -c "cognitoDomainPrefix=$COGNITO_DOMAIN_PREFIX" -c "googleClientId=$GOOGLE_CLIENT_ID" \
               >"$RUNNER_TEMP/cdk-$1.log" 2>&1; then
-              # Kept in the private release store for the owner; never echoed.
-              aws s3 cp "$RUNNER_TEMP/cdk-$1.log" "s3://$RELEASE_STORE/releases/$RELEASE_ID/logs/cdk-$1.log" >/dev/null
+              # Kept in the private release store for the owner; never echoed. prepare writes
+              # only under candidates/ (PR #125 review, finding 6).
+              aws s3 cp "$RUNNER_TEMP/cdk-$1.log" "s3://$RELEASE_STORE/candidates/$RELEASE_ID/logs/cdk-$1.log" >/dev/null
               echo "cdk deploy failed for $1; its log is in the release store." >&2
               exit 1
             fi
@@ -278,10 +279,9 @@ jobs:
           require_value "the site bundle hash" "$site_sha"
           entry="$(grep -oE '/assets/[^"]+\.(js|css)' packages/frontend/dist/index.html \
             | sed 's#^/assets/##' | sort -u | jq -R -s -c 'split("\n") | map(select(length > 0))')"
-          template_sha() { jq -S -c . "$assets/$1.template.json" | sha256sum | cut -d' ' -f1; }
-          agent_sha="$(template_sha MaxHeight-Agent)"
+          agent_sha="$(template_sha256 "$assets/MaxHeight-Agent.template.json")"
           require_value "the agent template hash" "$agent_sha"
-          frontend_sha="$(template_sha MaxHeight-Frontend)"
+          frontend_sha="$(template_sha256 "$assets/MaxHeight-Frontend.template.json")"
           require_value "the frontend template hash" "$frontend_sha"
           jq -n --arg hash "$hash" --arg digest "$digest" --arg key "$site_key" --arg sha "$site_sha" \
             --argjson entry "$entry" --arg assembly "releases/$RELEASE_ID/assembly/" \
@@ -328,12 +328,12 @@ jobs:
             && store_get_optional pointers/latest-candidate.json "$work/old-pointer.json"; then
             pointer_etag="$STORE_ETAG"
             old="$(jq -r .releaseId "$work/old-pointer.json")"
-            if store_get_optional "releases/$old/record.json" "$work/old-record.json" \
+            if store_get_optional "candidates/$old/record.json" "$work/old-record.json" \
               && [ "$(jq -r .state "$work/old-record.json")" = prepared ]; then
               jq -n --slurpfile r "$work/old-record.json" '{record: $r[0], to: "superseded"}' >"$work/supersede.json"
               release_cli record --input "$work/supersede.json" --output "$work/superseded.json"
               jq .record "$work/superseded.json" >"$work/old-record.next.json"
-              store_put "releases/$old/record.json" "$work/old-record.next.json" "$STORE_ETAG"
+              store_put "candidates/$old/record.json" "$work/old-record.next.json" "$STORE_ETAG"
             fi
           else
             pointer_etag=""
@@ -342,7 +342,7 @@ jobs:
           # The hash of the exact bytes stored, for the release job to compare (finding 3).
           record_sha="$(sha256sum "$work/record.json" | cut -d' ' -f1)"
           require_value "the record hash" "$record_sha"
-          store_put "releases/$RELEASE_ID/record.json" "$work/record.json"
+          store_put "candidates/$RELEASE_ID/record.json" "$work/record.json"
           if jq -e '.latestCandidate != null' "$work/prepare-output.json" >/dev/null; then
             jq .latestCandidate "$work/prepare-output.json" >"$work/pointer.json"
             if [ -z "${pointer_etag:-}" ] && ! store_get_optional pointers/latest-candidate.json "$work/probe.json"; then
@@ -353,10 +353,11 @@ jobs:
           fi
 
           # Only the two released stacks' templates and asset manifests are archived: the
-          # Budget and Ops templates carry the owner's email address.
+          # Budget and Ops templates carry the owner's email address. They wait under
+          # candidates/ until release copies them next to the approved record.
           for stack in "${STACKS[@]}"; do
-            aws s3 cp "$assets/$stack.template.json" "s3://$RELEASE_STORE/releases/$RELEASE_ID/assembly/" >/dev/null
-            aws s3 cp "$assets/$stack.assets.json" "s3://$RELEASE_STORE/releases/$RELEASE_ID/assembly/" >/dev/null
+            aws s3 cp "$assets/$stack.template.json" "s3://$RELEASE_STORE/candidates/$RELEASE_ID/assembly/" >/dev/null
+            aws s3 cp "$assets/$stack.assets.json" "s3://$RELEASE_STORE/candidates/$RELEASE_ID/assembly/" >/dev/null
           done
 
           put_summary "$work/record.json"
@@ -458,11 +459,12 @@ jobs:
           echo "ACCOUNT_ID=$account_id" >>"$GITHUB_ENV"
           ACCOUNT_ID="$account_id"
 
-          store_get_optional "releases/$RELEASE_ID/record.json" "$work/record.json" || {
+          # prepare wrote this under candidates/. Whatever release decides is recorded under
+          # releases/, which only this role can write (PR #125 review, finding 6).
+          store_get_optional "candidates/$RELEASE_ID/record.json" "$work/record.json" || {
             echo "The prepared record is missing." >&2
             exit 1
           }
-          record_etag="$STORE_ETAG"
           # The approval covers the record prepare wrote, so the stored one must be those bytes
           # (finding 3); the CLI refuses a mismatch before it reads the approval.
           record_sha="$(sha256sum "$work/record.json" | cut -d' ' -f1)"
@@ -500,15 +502,34 @@ jobs:
             }' >"$work/check-input.json"
 
           if release_cli check-release --input "$work/check-input.json" --output "$work/check-output.json"; then
+            # The assembly is archived beside the approved record, by exact name, and each
+            # template is checked against the hash prepare recorded: the copy is what a
+            # rollback would deploy, so it must be what was approved. A missing or altered
+            # file stops the job before any record is written.
+            for stack in "${STACKS[@]}"; do
+              for kind in template assets; do
+                aws s3 cp "s3://$RELEASE_STORE/candidates/$RELEASE_ID/assembly/$stack.$kind.json" \
+                  "s3://$RELEASE_STORE/releases/$RELEASE_ID/assembly/$stack.$kind.json" >/dev/null
+              done
+              aws s3 cp "s3://$RELEASE_STORE/releases/$RELEASE_ID/assembly/$stack.template.json" \
+                "$work/archived.template.json" >/dev/null
+              archived="$(template_sha256 "$work/archived.template.json")"
+              recorded="$(jq -r --arg s "$stack" '.artifacts.templateSha256[$s]' "$work/record.json")"
+              require_value "the archived $stack template hash" "$archived"
+              if [ "$archived" != "$recorded" ]; then
+                echo "The archived $stack template is not the one prepare recorded." >&2
+                exit 1
+              fi
+            done
             jq .record "$work/check-output.json" >"$work/record.json"
-            store_put "releases/$RELEASE_ID/record.json" "$work/record.json" "$record_etag"
+            store_put "releases/$RELEASE_ID/record.json" "$work/record.json"
             put_summary "$work/record.json"
             echo "proceed=true" >>"$GITHUB_OUTPUT"
           else
             # A refusal is a decision, not a broken build: record it and stop without executing.
             if [ -s "$work/check-output.json" ]; then
               jq .record "$work/check-output.json" >"$work/record.json"
-              store_put "releases/$RELEASE_ID/record.json" "$work/record.json" "$record_etag"
+              store_put "releases/$RELEASE_ID/record.json" "$work/record.json"
               put_summary "$work/record.json"
               echo "proceed=false" >>"$GITHUB_OUTPUT"
             else
@@ -820,15 +841,21 @@ jobs:
           source .github/scripts/release-lib.sh
           work="$RUNNER_TEMP/release"
           repository="cdk-hnb659fds-container-assets-$ACCOUNT_ID-us-west-2"
-          aws s3api list-objects-v2 --bucket "$RELEASE_STORE" --prefix releases/ \
-            --query "Contents[?ends_with(Key, '/record.json')].Key" --output json >"$work/record-keys.json"
+          # Approved records live under releases/; candidates that were never released live under
+          # candidates/ and are the only way their images are ever reclaimed. A candidates/ record
+          # is written by prepare, so it can only add a digest to what may be deleted: the keep
+          # set still protects every kept or in-flight digest whichever record names it.
           echo '[]' >"$work/records.json"
-          while IFS= read -r key; do
-            store_get_optional "$key" "$work/one.json" || continue
-            jq -c --slurpfile r "$work/one.json" '. + [$r[0]]' \
-              "$work/records.json" >"$work/records.next"
-            mv "$work/records.next" "$work/records.json"
-          done < <(jq -r '.[]?' "$work/record-keys.json")
+          for prefix in releases/ candidates/; do
+            aws s3api list-objects-v2 --bucket "$RELEASE_STORE" --prefix "$prefix" \
+              --query "Contents[?ends_with(Key, '/record.json')].Key" --output json >"$work/record-keys.json"
+            while IFS= read -r key; do
+              store_get_optional "$key" "$work/one.json" || continue
+              jq -c --slurpfile r "$work/one.json" '. + [$r[0]]' \
+                "$work/records.json" >"$work/records.next"
+              mv "$work/records.next" "$work/records.json"
+            done < <(jq -r '.[]?' "$work/record-keys.json")
+          done
           store_get_optional pointers/known-good.json "$work/known-good.json" || echo 'null' >"$work/known-good.json"
           store_get_optional pointers/latest-candidate.json "$work/latest.json" || echo 'null' >"$work/latest.json"
           deployed="$(jq -r .artifacts.agentImage.digest "$work/record.json")"

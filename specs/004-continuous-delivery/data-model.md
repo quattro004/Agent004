@@ -8,7 +8,7 @@ All delivery state lives in the private release store, an S3 bucket in `MaxHeigh
 
 ### ReleaseRecord
 
-One per release attempt: a forward release from a candidate, or a rollback. It is stored at `releases/<releaseId>/record.json`.
+One per release attempt: a forward release from a candidate, or a rollback. `prepare` stores it at `candidates/<releaseId>/record.json`; `release` stores what it decides at `releases/<releaseId>/record.json`, which is the record every later read uses.
 
 | Field                | Type                                                     | Rule                                                                                                                                                         |
 | -------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -69,7 +69,7 @@ The exact artifacts a release deploys, retained for rollback (spec _Retained art
 | `agentImage`      | `{ digest: 'sha256:…', assetHash }`; the repository URI is not stored in the public summary                                 |
 | `siteBundle`      | `{ objectKey, sha256 }` of the BucketDeployment source archive in the bootstrap bucket                                       |
 | `entryAssets`     | File names of the hashed JS/CSS referenced by `index.html`, used by verification to prove the live site serves this build   |
-| `assembly`        | `releases/<releaseId>/assembly/`, holding the Agent and Frontend templates and asset manifests only, never the Budget or Ops templates (they contain the email) |
+| `assembly`        | `releases/<releaseId>/assembly/` once approved (`prepare` stages it under `candidates/<releaseId>/assembly/`), holding the Agent and Frontend templates and asset manifests only, never the Budget or Ops templates (they contain the email) |
 | `templateSha256`  | Per stack, SHA-256 of the synthesized template                                                                               |
 
 ### ProductionBaseline

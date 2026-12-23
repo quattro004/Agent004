@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/quattro004/Agent004/specs/004-continuous-delivery/contracts/release-record.schema.json",
   "title": "Max Height release record",
-  "description": "One release or rollback attempt. Stored privately at releases/<releaseId>/record.json in the release store. See data-model.md.",
+  "description": "One release or rollback attempt. Stored privately in the release store: prepare writes candidates/<releaseId>/record.json, and release writes the decided record to releases/<releaseId>/record.json. See data-model.md.",
   "type": "object",
   "additionalProperties": false,
   "required": [

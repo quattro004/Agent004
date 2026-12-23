@@ -272,12 +272,14 @@ export class DeliveryStack extends cdk.Stack {
       }),
     );
 
-    // S2: `prepare` writes candidates and the candidate pointer, never the known-good pointer.
+    // S2: `prepare` writes candidates and the candidate pointer. It cannot write releases/*,
+    // where `release` keeps a record only after approval (PR #125 review, finding 6), nor the
+    // known-good pointer.
     role.addToPolicy(
       this.statement({
         actions: ['s3:PutObject'],
         resources: [
-          this.releaseStore.arnForObjects('releases/*'),
+          this.releaseStore.arnForObjects('candidates/*'),
           this.releaseStore.arnForObjects('pointers/latest-candidate.json'),
         ],
       }),

@@ -33,7 +33,7 @@ All statements are Region-scoped to `us-west-2` (`aws:RequestedRegion`) unless t
 | Drift and hard-stop reads                  | `bedrock-agentcore:GetAgentRuntime`                                                              | The runtime ARN |
 | CDK bootstrap version check                | `ssm:GetParameter`                                                                               | `/cdk-bootstrap/hnb659fds/version` only |
 | Drift and hard-stop reads                  | `dynamodb:GetItem`                                                                               | Control table; `dynamodb:LeadingKeys` = `CONTROL#HALT` |
-| Release store (write)                      | `s3:PutObject`                                                                                   | `releases/*` and `pointers/latest-candidate.json` only (S2). **Never `pointers/known-good.json`.** |
+| Release store (write)                      | `s3:PutObject`                                                                                   | `candidates/*` and `pointers/latest-candidate.json` only (S2; PR #125 review, finding 6). **Never `releases/*` or `pointers/known-good.json`.** |
 | Release store (read)                       | `s3:GetObject`, `s3:ListBucket`                                                                  | Release store bucket |
 
 ## `release` permissions
@@ -94,6 +94,6 @@ Trusted by `cloudformation.amazonaws.com` with `aws:SourceAccount` = this accoun
 6. `ecr:BatchDeleteImage` is granted only to `release`, only on the bootstrap container-assets repository. No other delete action on any artifact store exists.
 7. The release store blocks public access, enforces TLS and has versioning enabled.
 8. Every statement in the `prepare`, `release` and service-role policies carries `aws:RequestedRegion` = `us-west-2`, except statements whose actions are global. `ecr:GetAuthorizationToken` is the only statement with a `*` resource (constitution P11, quality gate 7).
-9. `prepare` can write the bootstrap bucket only under `md-release/`, and the release store only under `releases/*` and `pointers/latest-candidate.json`. Only `release` can write `pointers/known-good.json`, and `release` can read the bootstrap bucket only under `md-release/` and cannot write it. The `release` role has no `CreateChangeSet` and no `iam:PassRole`, and neither role has a wildcard `sts:` action.
+9. `prepare` can write the bootstrap bucket only under `md-release/`, and the release store only under `candidates/*` and `pointers/latest-candidate.json`. Only `release` can write `releases/*` (the approved records and their archived assembly) and `pointers/known-good.json`, and `release` can read the bootstrap bucket only under `md-release/` and cannot write it. The `release` role has no `CreateChangeSet` and no `iam:PassRole`, and neither role has a wildcard `sts:` action.
 
 These are behavioral security properties of a file we author. A wrong grant is a human mistake the build would not catch, so these are proper tests, not guard tests.

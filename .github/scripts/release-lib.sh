@@ -117,6 +117,12 @@ release_cli() {
   pnpm --filter @max-height/infra exec tsx bin/release-cli.ts "$@"
 }
 
+# template_sha256 <file>: the hash recorded for a template (keys sorted, compact), so prepare
+# and release compute it the same way.
+template_sha256() {
+  jq -S -c . "$1" | sha256sum | cut -d' ' -f1
+}
+
 # put_summary <record-file>: the job summary comes only from the sanitizer.
 put_summary() {
   jq -n --slurpfile record "$1" --arg accountId "$ACCOUNT_ID" \
