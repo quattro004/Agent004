@@ -242,11 +242,12 @@ function shape(
   for (const field of required) {
     if (!has(value, field)) errors.push(`${name}.${field} is required`);
   }
-  for (const field of Object.keys(value)) {
-    if (value[field] !== undefined && !required.includes(field) && !optional.includes(field)) {
-      errors.push(`${name}.${field} is not allowed`);
-    }
-  }
+  // The key's name is never repeated: it comes from a stored object that anyone with write
+  // access to the store shaped, and these lines reach the public run log (finding 8).
+  const unknown = Object.keys(value).some(
+    (field) => value[field] !== undefined && !required.includes(field) && !optional.includes(field),
+  );
+  if (unknown) errors.push(`${name} has a field that is not allowed`);
   return errors;
 }
 
@@ -269,8 +270,8 @@ export function validateRecord(value: unknown): string[] {
   for (const field of REQUIRED) {
     if (!has(value, field)) errors.push(`${field} is required`);
   }
-  for (const field of Object.keys(value)) {
-    if (value[field] !== undefined && !KNOWN.has(field)) errors.push(`${field} is not allowed`);
+  if (Object.keys(value).some((field) => value[field] !== undefined && !KNOWN.has(field))) {
+    errors.push('the record has a field that is not allowed');
   }
   const matches = (field: string, pattern: RegExp) =>
     has(value, field) && !(isString(value[field]) && pattern.test(value[field]));

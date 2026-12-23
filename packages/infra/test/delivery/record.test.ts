@@ -294,6 +294,29 @@ describe('record validation against release-record.schema.json', () => {
     expect(validateRecord({ ...record(), ...overrides }).length).toBeGreaterThan(0);
   });
 
+  // PR #125 review (second batch), finding 8: the CLI prints these lines to the public run log,
+  // and a stored record or pointer can hold any key at all, so a key name (an email, an ARN)
+  // must never be repeated. The line names the object, which is ours, and says one is present.
+  describe('an unknown field name is never echoed', () => {
+    const LEAK = 'owner@example.com';
+    const valid = record();
+    const id = (n: number) => `20261218T10150${n}Z-abc123${n}`;
+
+    test.each([
+      ['the record', validateRecord({ ...valid, [LEAK]: 1 })],
+      ['artifacts', validateRecord({ ...valid, artifacts: { ...valid.artifacts, [LEAK]: 1 } })],
+      ['confirmations', validateRecord({ ...valid, confirmations: { [LEAK]: true } })],
+      ['a known-good pointer', validateKnownGood({ current: id(1), history: [id(1)], [LEAK]: 1 })],
+      [
+        'a latest-candidate pointer',
+        validateLatestCandidate({ releaseId: id(1), commit: sha, [LEAK]: 1 }),
+      ],
+    ])('in %s', (_name, errors) => {
+      expect(errors).toContainEqual(expect.stringMatching(/not allowed/));
+      expect(JSON.stringify(errors)).not.toContain(LEAK);
+    });
+  });
+
   test('the artifacts must carry the site marker verify compares the live site against', () => {
     const { siteMarker: _marker, ...withoutMarker } = record().artifacts;
 
