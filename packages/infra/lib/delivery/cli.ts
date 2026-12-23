@@ -10,7 +10,7 @@ import { checkApproval, type Approval } from './approval.js';
 import { checkAwsCliVersion } from './aws-cli-version.js';
 import { describeAwsError } from './aws-error.js';
 import { classify, type StackName } from './classify.js';
-import { computeDeleteSet, type CleanupInput } from './cleanup.js';
+import { computeDeleteSet, isReleaseTagged, type CleanupInput } from './cleanup.js';
 import { checkFreshness } from './freshness.js';
 import { checkImageDeletion } from './image-delete.js';
 import { inFlightRuns } from './in-flight.js';
@@ -61,6 +61,8 @@ const COMMANDS = [
   'probe-url',
   'cleanup',
   'check-image-delete',
+  'check-image-tags',
+  'check-change-set-templates',
   'in-flight-runs',
   'check-aws-cli',
   'describe-aws-error',
@@ -171,6 +173,8 @@ const HANDLERS: Record<Command, (input: Json, io: CliIo) => Outcome> = {
   'probe-url': probeUrl,
   cleanup,
   'check-image-delete': checkImageDelete,
+  'check-image-tags': checkImageTags,
+  'check-change-set-templates': checkChangeSetTemplates,
   'in-flight-runs': inFlightRunsCommand,
   'check-aws-cli': checkAwsCli,
   'describe-aws-error': describeAwsErrorCommand,
@@ -263,7 +267,13 @@ function prepare(input: Json, io: CliIo): Outcome {
     changedPaths: mismatch ? 'unknown' : listedPaths,
     ...(mismatch ? { unknownReason: KNOWN_GOOD_MISMATCH } : {}),
   });
-  const prepared = { ...base, classification, state: 'prepared' } as ReleaseRecord;
+  // The known-good commit is not what is live on a mismatch, so it must not be shown as such.
+  const prepared = {
+    ...base,
+    ...(mismatch ? { deployedCommitBefore: 'unknown' } : {}),
+    classification,
+    state: 'prepared',
+  } as ReleaseRecord;
 
   if (
     classification.class === 'no-op' ||
@@ -559,8 +569,69 @@ function cleanup(input: Json): Outcome {
       validateLatestCandidate,
     ),
     deployedDigest: input.deployedDigest ?? null,
+    liveDigest: input.liveDigest ?? null,
   } as CleanupInput);
   return { ok: true, result: { digests } };
+}
+
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+const RELEASED_STACKS = ['MaxHeight-Agent', 'MaxHeight-Frontend'] as const;
+
+/**
+ * A change set is approved by its ID, so what it was created from must be what this run built:
+ * the synthesized template names the recorded site archive key and agent image tag. A stack
+ * with no change set to read is left to the classifier, which refuses it as infrastructure.
+ */
+function checkChangeSetTemplates(input: Json): Outcome {
+  const expected = need<Record<string, unknown>>(input, 'expected');
+  const actual = need<Record<string, unknown>>(input, 'actual');
+  for (const [name, map] of [
+    ['expected', expected],
+    ['actual', actual],
+  ] as const) {
+    if (typeof map !== 'object' || map === null || Array.isArray(map)) {
+      throw new UsageError(`"${name}" must be an object`);
+    }
+  }
+  const mismatched: string[] = [];
+  for (const stack of RELEASED_STACKS) {
+    const built = expected[stack];
+    if (typeof built !== 'string' || !SHA256_HEX.test(built)) {
+      throw new UsageError(`"expected" needs a sha256 template hash for ${stack}`);
+    }
+    if (!(stack in actual)) continue;
+    const seen = actual[stack];
+    if (typeof seen !== 'string' || !SHA256_HEX.test(seen)) {
+      throw new UsageError(`"actual" has a hash for ${stack} that is not a sha256`);
+    }
+    if (seen !== built) mismatched.push(stack);
+  }
+  const ok = mismatched.length === 0;
+  return {
+    ok,
+    result: {
+      ok,
+      ...(ok
+        ? {}
+        : {
+            message: mismatched
+              .map(
+                (stack) =>
+                  `The change set for ${stack} was not made from the template this run built.`,
+              )
+              .join(' '),
+          }),
+    },
+  };
+}
+
+function checkImageTags(input: Json): Outcome {
+  if (!('imageTags' in input)) throw new UsageError('The input needs "imageTags"');
+  const ok = isReleaseTagged(input.imageTags);
+  return {
+    ok,
+    result: { ok, ...(ok ? {} : { message: 'The image is not tagged only by releases.' }) },
+  };
 }
 
 function checkImageDelete(input: Json): Outcome {

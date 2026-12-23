@@ -1,4 +1,8 @@
-import { computeDeleteSet, type RepositoryImage } from '../../lib/delivery/cleanup.js';
+import {
+  computeDeleteSet,
+  isReleaseTagged,
+  type RepositoryImage,
+} from '../../lib/delivery/cleanup.js';
 import type { KnownGood, ReleaseRecord } from '../../lib/delivery/record.js';
 
 const digestOf = (n: number) => `sha256:${n.toString(16).padStart(64, '0')}`;
@@ -30,6 +34,7 @@ function deleteSet(overrides: Partial<Parameters<typeof computeDeleteSet>[0]> = 
     knownGood,
     latestCandidate: { releaseId: id(8) },
     deployedDigest: digestOf(7),
+    liveDigest: digestOf(7),
     ...overrides,
   });
 }
@@ -79,8 +84,37 @@ describe('ECR cleanup delete set (research R10)', () => {
   test.each([
     ['known-good pointer', { knownGood: null }],
     ['deployed digest', { deployedDigest: null }],
+    ['live digest', { liveDigest: null }],
   ])('refuses to guess without the %s', (_name, missing) => {
     expect(() => deleteSet(missing)).toThrow('cleanup');
+  });
+
+  // PR #125 review, third batch, finding 3: a manual Agent deploy publishes md-release-* images
+  // and moves production without a release record, so what is live right now is the one digest
+  // that cannot be inferred from this release's record.
+  test('keeps the image production is running now, even when no record or deploy names it', () => {
+    expect(deleteSet({ liveDigest: digestOf(1) })).toEqual([digestOf(2)]);
+  });
+
+  test('refuses a live digest that is not exactly a sha256 digest', () => {
+    expect(() => deleteSet({ liveDigest: 'latest' })).toThrow('not a sha256 image digest');
+  });
+
+  // PR #125 review, third batch, finding 4: the recheck before each delete must agree with
+  // the rule that chose the digest, so an image whose tags were removed meanwhile is spared.
+  describe('isReleaseTagged', () => {
+    test.each([
+      ['a single release tag', ['md-release-h1'], true],
+      ['several release tags', ['md-release-h1', 'md-release-h2'], true],
+      ['no tags (null)', null, false],
+      ['no tags (empty)', [], false],
+      ['a mix of release and other tags', ['md-release-h1', 'latest'], false],
+      ['a tag that only contains the prefix', ['x-md-release-h1'], false],
+      ['a value that is not a list', 'md-release-h1', false],
+      ['a tag that is not a string', ['md-release-h1', 1], false],
+    ])('%s', (_name, tags, expected) => {
+      expect(isReleaseTagged(tags)).toBe(expected);
+    });
   });
 
   test('keeps the digest of a release that is still in flight', () => {

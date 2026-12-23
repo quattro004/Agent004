@@ -33,6 +33,12 @@ export interface CleanupInput {
   latestCandidate: { releaseId: string } | null;
   /** The image digest the deployed MaxHeight-Agent template references. */
   deployedDigest: string | null;
+  /**
+   * The image digest the Agent runtime is running when cleanup starts. A manual Agent deploy
+   * moves production without a release record, so the record's digest can be stale (PR #125
+   * review, third batch, finding 3).
+   */
+  liveDigest: string | null;
 }
 
 function anchored(digest: unknown): string {
@@ -42,17 +48,27 @@ function anchored(digest: unknown): string {
   return digest;
 }
 
+/** Whether an image's tags are a non-empty list in which every tag is a release tag. */
+export function isReleaseTagged(tags: unknown): boolean {
+  return (
+    Array.isArray(tags) &&
+    tags.length > 0 &&
+    tags.every((tag) => typeof tag === 'string' && tag.startsWith(RELEASE_TAG_PREFIX))
+  );
+}
+
 export function computeDeleteSet(input: CleanupInput): string[] {
   // Without these two, "what is safe to keep" is a guess, so fail visibly rather than delete.
   if (!input.knownGood) throw new Error('cleanup needs the known-good pointer');
   if (!input.deployedDigest) throw new Error('cleanup needs the deployed image digest');
+  if (!input.liveDigest) throw new Error('cleanup needs the live image digest');
 
   const keptReleases = new Set([
     input.knownGood.current,
     ...input.knownGood.history,
     ...(input.latestCandidate ? [input.latestCandidate.releaseId] : []),
   ]);
-  const keptDigests = new Set<string>([anchored(input.deployedDigest)]);
+  const keptDigests = new Set<string>([anchored(input.deployedDigest), anchored(input.liveDigest)]);
   for (const record of input.records) {
     const digest = anchored(record.artifacts.agentImage.digest);
     if (
@@ -64,12 +80,7 @@ export function computeDeleteSet(input: CleanupInput): string[] {
   }
 
   const doomed = input.images
-    .filter(
-      (image) =>
-        Array.isArray(image.imageTags) &&
-        image.imageTags.length > 0 &&
-        image.imageTags.every((tag) => tag.startsWith(RELEASE_TAG_PREFIX)),
-    )
+    .filter((image) => isReleaseTagged(image.imageTags))
     .map((image) => anchored(image.imageDigest))
     .filter((digest) => !keptDigests.has(digest));
   return [...new Set(doomed)].sort();

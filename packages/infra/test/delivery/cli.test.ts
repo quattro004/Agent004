@@ -164,6 +164,35 @@ describe('delivery CLI: prepare', () => {
       expect(validateRecord(h.out().record)).toEqual([]);
     });
 
+    // PR #125 review, third batch, finding 6: the known-good commit is not what is live, so the
+    // approval summary must not present it as "Deployed now" or link a comparison from it.
+    test('records the deployed revision as unknown, never as the known-good commit', () => {
+      const h = harness({
+        'in.json': prepareInput({
+          deployedCommitBefore: 'f'.repeat(40),
+          knownGoodTemplateSha256: { ...known, 'MaxHeight-Agent': 'e'.repeat(64) },
+        }),
+      });
+
+      h.run('prepare', '--input', 'in.json');
+
+      expect(h.out().record.deployedCommitBefore).toBe('unknown');
+      expect(validateRecord(h.out().record)).toEqual([]);
+    });
+
+    test('keeps the known-good commit as the deployed revision when production matches it', () => {
+      const h = harness({
+        'in.json': prepareInput({
+          deployedCommitBefore: 'f'.repeat(40),
+          knownGoodTemplateSha256: known,
+        }),
+      });
+
+      h.run('prepare', '--input', 'in.json');
+
+      expect(h.out().record.deployedCommitBefore).toBe('f'.repeat(40));
+    });
+
     test('also applies when the known-good release recorded no hash for a stack', () => {
       const h = harness({
         'in.json': prepareInput({ knownGoodTemplateSha256: { 'MaxHeight-Agent': 'c'.repeat(64) } }),
@@ -981,6 +1010,7 @@ describe('delivery CLI: cleanup', () => {
     knownGood: { current: records[2].releaseId, history: [records[2].releaseId] },
     latestCandidate: null,
     deployedDigest: digest(3),
+    liveDigest: digest(3),
     ...overrides,
   });
 
@@ -1026,6 +1056,24 @@ describe('delivery CLI: cleanup', () => {
     const h = harness({ 'in.json': cleanupInput({ knownGood: null }) });
 
     expect(h.run('cleanup', '--input', 'in.json')).toBe(1);
+  });
+
+  // PR #125 review, third batch, finding 3.
+  test('keeps the digest production is running now', () => {
+    const h = harness({ 'in.json': cleanupInput({ liveDigest: digest(1) }) });
+
+    expect(h.run('cleanup', '--input', 'in.json')).toBe(0);
+    expect(h.out()).toEqual({ digests: [digest(2)] });
+  });
+
+  test.each([
+    ['missing', undefined],
+    ['null', null],
+  ])('exits 1 rather than guess when the live digest is %s', (_name, liveDigest) => {
+    const h = harness({ 'in.json': cleanupInput({ liveDigest }) });
+
+    expect(h.run('cleanup', '--input', 'in.json')).toBe(1);
+    expect(h.stdout()).toBe('');
   });
 
   // S2: the store is trusted by later runs, so a stored record that does not validate
@@ -1222,6 +1270,87 @@ describe('delivery CLI: check-image-delete (PR #125 review, finding 15)', () => 
 
     expect(h.run('check-image-delete', '--input', 'in.json')).toBe(2);
     expect(h.stderr()).toContain('The delete response could not be read');
+  });
+});
+
+// PR #125 review, third batch, finding 1: a change set is approved by its ID alone, so the
+// template it was created from must be the one this run synthesized, the one that names the
+// recorded archive key and image tag.
+describe('delivery CLI: check-change-set-templates', () => {
+  const expected = { 'MaxHeight-Agent': 'a'.repeat(64), 'MaxHeight-Frontend': 'b'.repeat(64) };
+
+  test('exits 0 when every change set was made from the synthesized template', () => {
+    const h = harness({ 'in.json': { expected, actual: { ...expected } } });
+
+    expect(h.run('check-change-set-templates', '--input', 'in.json')).toBe(0);
+  });
+
+  test('a stack with no change set is left to the classifier, not refused here', () => {
+    const h = harness({
+      'in.json': { expected, actual: { 'MaxHeight-Agent': expected['MaxHeight-Agent'] } },
+    });
+
+    expect(h.run('check-change-set-templates', '--input', 'in.json')).toBe(0);
+  });
+
+  test('exits 1 and names the stack whose change set came from another template', () => {
+    const h = harness({
+      'in.json': { expected, actual: { ...expected, 'MaxHeight-Frontend': 'c'.repeat(64) } },
+    });
+
+    expect(h.run('check-change-set-templates', '--input', 'in.json')).toBe(1);
+    expect(h.out().message).toBe(
+      'The change set for MaxHeight-Frontend was not made from the template this run built.',
+    );
+  });
+
+  test.each([
+    ['an actual hash that is not a sha256', { 'MaxHeight-Agent': 'nope' }],
+    ['an actual hash that is empty', { 'MaxHeight-Agent': '' }],
+    ['an actual list', ['x']],
+  ])('exits 2 for %s, never treating it as a match', (_name, actual) => {
+    const h = harness({ 'in.json': { expected, actual } });
+
+    expect(h.run('check-change-set-templates', '--input', 'in.json')).toBe(2);
+    expect(h.stderr()).not.toContain('Unknown command');
+  });
+
+  test('exits 2 when a built template has no hash to compare with', () => {
+    const h = harness({
+      'in.json': { expected: { 'MaxHeight-Agent': '' }, actual: { 'MaxHeight-Agent': '' } },
+    });
+
+    expect(h.run('check-change-set-templates', '--input', 'in.json')).toBe(2);
+    expect(h.stderr()).not.toContain('Unknown command');
+  });
+});
+
+// PR #125 review, third batch, finding 4: the tags are read again right before a delete.
+describe('delivery CLI: check-image-tags', () => {
+  test.each([
+    ['one release tag', ['md-release-h1']],
+    ['two release tags', ['md-release-h1', 'md-release-h2']],
+  ])('%s exits 0', (_name, imageTags) => {
+    const h = harness({ 'in.json': { imageTags } });
+
+    expect(h.run('check-image-tags', '--input', 'in.json')).toBe(0);
+  });
+
+  test.each([
+    ['an untagged image (null)', null],
+    ['an image with an empty tag list', []],
+    ['a foreign tag beside a release tag', ['md-release-h1', 'latest']],
+  ])('%s exits 1, so it is never deleted', (_name, imageTags) => {
+    const h = harness({ 'in.json': { imageTags } });
+
+    expect(h.run('check-image-tags', '--input', 'in.json')).toBe(1);
+    expect(h.out().message).toContain('not tagged only by releases');
+  });
+
+  test('an input without imageTags exits 2', () => {
+    const h = harness({ 'in.json': {} });
+
+    expect(h.run('check-image-tags', '--input', 'in.json')).toBe(2);
   });
 });
 
