@@ -273,6 +273,8 @@ describe('delivery CLI: check-release', () => {
   function releaseInput(overrides: Record<string, unknown> = {}) {
     return {
       record: candidate,
+      recordSha256: 'a'.repeat(64),
+      expectedRecordSha256: 'a'.repeat(64),
       owner,
       approvals: [approval()],
       auditPassed: true,
@@ -284,6 +286,39 @@ describe('delivery CLI: check-release', () => {
       ...overrides,
     };
   }
+
+  // PR #125 review, finding 3: the owner approves what prepare published. Prepare's job
+  // outputs are held by GitHub, so no AWS role can change the hash the release compares to.
+  describe('the record is the one prepare wrote', () => {
+    test('a stored record whose hash differs is refused as stale, before approval is read', () => {
+      const h = harness({
+        'in.json': releaseInput({
+          recordSha256: '1'.repeat(64),
+          expectedRecordSha256: '2'.repeat(64),
+          // Would be rejected on approval grounds, so the reason proves the hash is read first.
+          approvals: [{ ...approval(), user: { login: 'someone-else' } }],
+        }),
+      });
+
+      expect(h.run('check-release', '--input', 'in.json')).toBe(1);
+      expect(h.out().refused).toEqual({
+        reason: 'stale',
+        details: ['the stored record is not the one prepare wrote'],
+      });
+      expect(h.out().record).toMatchObject({ state: 'refused', refusal: { reason: 'stale' } });
+      expect(validateRecord(h.out().record)).toEqual([]);
+    });
+
+    test.each(['recordSha256', 'expectedRecordSha256'])(
+      'a missing %s is bad input, never a skipped check',
+      (field) => {
+        const h = harness({ 'in.json': releaseInput({ [field]: undefined }) });
+
+        expect(h.run('check-release', '--input', 'in.json')).toBe(2);
+        expect(h.stderr()).toContain(`The input needs "${field}"`);
+      },
+    );
+  });
 
   test('an owner-approved fresh candidate is approved', () => {
     const h = harness({ 'in.json': releaseInput() });
@@ -380,6 +415,209 @@ describe('delivery CLI: check-release', () => {
     const h = harness({ 'in.json': releaseInput({ record: buildRecord({ state: 'verified' }) }) });
 
     expect(h.run('check-release', '--input', 'in.json')).toBe(2);
+  });
+});
+
+// PR #125 review, findings 5 and 3: what is executed is decided from the approved record, and
+// each change set must still be the one that was prepared. Anything else is a refusal, never
+// a skip, because a skipped stack can still pass verification.
+describe('delivery CLI: plan-execute', () => {
+  const changeSetArn = (stack: string, uuid: string) =>
+    `arn:aws:cloudformation:us-west-2:${accountId}:changeSet/md-release-20261218T101500Z-abc1234/${uuid}`;
+  const agentUuid = '11111111-1111-4111-8111-111111111111';
+  const frontendUuid = '22222222-2222-4222-8222-222222222222';
+  const executable = (stack: string, uuid: string) => ({
+    id: changeSetArn(stack, uuid),
+    status: 'CREATE_COMPLETE',
+    executionStatus: 'AVAILABLE',
+  });
+  const approved = (components: ('agent-image' | 'site-content')[]) =>
+    buildRecord({
+      state: 'approved',
+      approver: owner,
+      approvedAt: '2026-12-18T11:00:00Z',
+      classification: { class: 'routine', components, reasons: [] },
+    });
+
+  function planInput(overrides: Record<string, unknown> = {}) {
+    const record = approved(['agent-image']);
+    return {
+      record,
+      changeSets: {
+        'MaxHeight-Agent': executable('MaxHeight-Agent', agentUuid),
+        'MaxHeight-Frontend': null,
+      },
+      expectedChangeSetIds: { 'MaxHeight-Agent': agentUuid, 'MaxHeight-Frontend': frontendUuid },
+      observed: {
+        agentImageDigest: record.artifacts.agentImage.digest,
+        siteBundleSha256: record.artifacts.siteBundle.sha256,
+      },
+      ...overrides,
+    };
+  }
+
+  const refusedDetails = (h: ReturnType<typeof harness>) => h.out().refused.details;
+
+  test('plans only the stacks the record releases, by change set ID', () => {
+    const h = harness({ 'in.json': planInput() });
+
+    expect(h.run('plan-execute', '--input', 'in.json')).toBe(0);
+    expect(h.out().plan).toEqual([
+      { stack: 'MaxHeight-Agent', changeSetId: changeSetArn('MaxHeight-Agent', agentUuid) },
+    ]);
+  });
+
+  test('plans the agent first, then the site, when the record releases both', () => {
+    const record = approved(['agent-image', 'site-content']);
+    const h = harness({
+      'in.json': planInput({
+        record,
+        changeSets: {
+          'MaxHeight-Frontend': executable('MaxHeight-Frontend', frontendUuid),
+          'MaxHeight-Agent': executable('MaxHeight-Agent', agentUuid),
+        },
+      }),
+    });
+
+    expect(h.run('plan-execute', '--input', 'in.json')).toBe(0);
+    expect(h.out().plan.map((entry: { stack: string }) => entry.stack)).toEqual([
+      'MaxHeight-Agent',
+      'MaxHeight-Frontend',
+    ]);
+  });
+
+  test('a change set for a component the record does not release is left alone', () => {
+    const h = harness({
+      'in.json': planInput({
+        changeSets: {
+          'MaxHeight-Agent': executable('MaxHeight-Agent', agentUuid),
+          'MaxHeight-Frontend': { id: 'x', status: 'FAILED', executionStatus: 'UNAVAILABLE' },
+        },
+        observed: {
+          agentImageDigest: approved(['agent-image']).artifacts.agentImage.digest,
+          siteBundleSha256: 'not-read-for-an-agent-only-release',
+        },
+      }),
+    });
+
+    expect(h.run('plan-execute', '--input', 'in.json')).toBe(0);
+    expect(h.out().plan).toHaveLength(1);
+  });
+
+  describe('refuses, as stale, and records the refusal', () => {
+    function expectStale(h: ReturnType<typeof harness>, details: string[]) {
+      expect(h.run('plan-execute', '--input', 'in.json')).toBe(1);
+      expect(h.out().refused).toEqual({ reason: 'stale', details });
+      expect(h.out().record).toMatchObject({ state: 'refused', refusal: { reason: 'stale' } });
+      expect(h.out().plan).toBeUndefined();
+      expect(validateRecord(h.out().record)).toEqual([]);
+    }
+
+    test('a required change set that could not be read, which used to be skipped', () => {
+      const h = harness({
+        'in.json': planInput({
+          changeSets: { 'MaxHeight-Agent': null, 'MaxHeight-Frontend': null },
+        }),
+      });
+
+      expectStale(h, ['MaxHeight-Agent: change set could not be read']);
+    });
+
+    test.each([
+      ['not finished', { status: 'CREATE_IN_PROGRESS', executionStatus: 'UNAVAILABLE' }],
+      ['failed', { status: 'FAILED', executionStatus: 'UNAVAILABLE' }],
+      ['already obsolete', { status: 'CREATE_COMPLETE', executionStatus: 'OBSOLETE' }],
+      ['already executed', { status: 'CREATE_COMPLETE', executionStatus: 'EXECUTE_COMPLETE' }],
+    ])('a change set that is %s', (_name, state) => {
+      const h = harness({
+        'in.json': planInput({
+          changeSets: {
+            'MaxHeight-Agent': { ...executable('MaxHeight-Agent', agentUuid), ...state },
+            'MaxHeight-Frontend': null,
+          },
+        }),
+      });
+
+      expectStale(h, ['MaxHeight-Agent: change set is not executable']);
+    });
+
+    test('a change set deleted and recreated under the same name since prepare', () => {
+      const h = harness({
+        'in.json': planInput({
+          changeSets: {
+            'MaxHeight-Agent': executable(
+              'MaxHeight-Agent',
+              '99999999-9999-4999-8999-999999999999',
+            ),
+            'MaxHeight-Frontend': null,
+          },
+        }),
+      });
+
+      expectStale(h, ['MaxHeight-Agent: change set was replaced since prepare']);
+    });
+
+    test('a change set ID that prepare did not publish', () => {
+      const h = harness({
+        'in.json': planInput({ expectedChangeSetIds: { 'MaxHeight-Frontend': frontendUuid } }),
+      });
+
+      expectStale(h, ['MaxHeight-Agent: the change set ID from prepare is missing']);
+    });
+
+    test('an agent image whose digest differs from the approved one', () => {
+      const h = harness({
+        'in.json': planInput({
+          observed: {
+            agentImageDigest: `sha256:${'e'.repeat(64)}`,
+            siteBundleSha256: 'unused',
+          },
+        }),
+      });
+
+      expectStale(h, ['the agent image differs from the one that was approved']);
+    });
+
+    test('a site bundle whose hash differs from the approved one', () => {
+      const record = approved(['site-content']);
+      const h = harness({
+        'in.json': planInput({
+          record,
+          changeSets: {
+            'MaxHeight-Agent': null,
+            'MaxHeight-Frontend': executable('MaxHeight-Frontend', frontendUuid),
+          },
+          observed: { agentImageDigest: 'unused', siteBundleSha256: 'f'.repeat(64) },
+        }),
+      });
+
+      expectStale(h, ['the site bundle differs from the one that was approved']);
+    });
+
+    test('says what changed without repeating an ARN or an account ID', () => {
+      const h = harness({
+        'in.json': planInput({
+          changeSets: {
+            'MaxHeight-Agent': executable(
+              'MaxHeight-Agent',
+              '99999999-9999-4999-8999-999999999999',
+            ),
+            'MaxHeight-Frontend': null,
+          },
+        }),
+      });
+
+      h.run('plan-execute', '--input', 'in.json');
+
+      expect(JSON.stringify(refusedDetails(h))).not.toMatch(/arn:|\d{12}/);
+    });
+  });
+
+  test('only an approved record can be executed', () => {
+    const h = harness({ 'in.json': planInput({ record: buildRecord({ state: 'prepared' }) }) });
+
+    expect(h.run('plan-execute', '--input', 'in.json')).toBe(2);
+    expect(h.stderr()).toContain('Only an approved record can be executed, not prepared');
   });
 });
 

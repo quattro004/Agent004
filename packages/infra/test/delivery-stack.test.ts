@@ -166,8 +166,16 @@ describe('MaxHeight-Delivery: permissions (delivery-iam.md properties 2-6 and 8)
       ),
     );
     expect(named.map(({ name }) => name).sort()).toEqual([PREPARE, RELEASE]);
-    for (const { s } of named) {
-      expect(s.Condition?.StringLike?.['cloudformation:ChangeSetName']).toBe('md-release-*');
+    for (const { name, s } of named) {
+      const value = s.Condition?.StringLike?.['cloudformation:ChangeSetName'];
+      // Release executes by change set ARN (PR #125 review, finding 3), and IAM's value for this
+      // key when an ARN is passed is unverified until the pilot (T049), so the name and the ARN
+      // form are both allowed, each only for an md-release-* change set.
+      expect(asArray(value as string | string[]).map(arnText)).toEqual(
+        name === RELEASE
+          ? ['md-release-*', 'arn:aws:cloudformation:us-west-2:<acct>:changeSet/md-release-*/*']
+          : ['md-release-*'],
+      );
     }
   });
 
@@ -294,6 +302,18 @@ describe('MaxHeight-Delivery: permissions (delivery-iam.md properties 2-6 and 8)
       for (const name of [PREPARE, AGENT_DEPLOY, FRONTEND_DEPLOY]) {
         expect(puts(name).join()).not.toContain('known-good');
       }
+    });
+
+    // PR #125 review, finding 3: release re-hashes the site archive it is about to deploy, so a
+    // bundle overwritten after approval is caught. It reads under the release prefix only.
+    test('release reads the bootstrap bucket only under md-release/, and cannot write there', () => {
+      const reads = statementsOf(RELEASE)
+        .filter((s) => asArray(s.Action).includes('s3:GetObject'))
+        .flatMap((s) => asArray(s.Resource).map(arnText))
+        .filter((r) => r.startsWith(BOOTSTRAP));
+
+      expect(reads).toEqual([`${BOOTSTRAP}/md-release/*`]);
+      expect(puts(RELEASE).filter((r) => r.startsWith(BOOTSTRAP))).toEqual([]);
     });
 
     test('prepare reads the bootstrap bucket only under md-release/, but may list it', () => {

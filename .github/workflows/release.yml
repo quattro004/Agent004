@@ -99,9 +99,15 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    # What the release job must find again, carried in job outputs because no AWS role can write
+    # one (PR #125 review, findings 3 and 5): the hash of the record prepare stored, and each
+    # change set's UUID. Only the UUID, never the ARN: the ARN holds the masked account ID, and
+    # an output containing a masked value is dropped.
     outputs:
       release_id: ${{ steps.record.outputs.release_id }}
       releasable: ${{ steps.record.outputs.releasable }}
+      record_sha256: ${{ steps.record.outputs.record_sha256 }}
+      change_set_ids: ${{ steps.record.outputs.change_set_ids }}
     steps:
       - name: Checkout the candidate commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -290,12 +296,17 @@ jobs:
           # The change sets. A stack whose change set cannot be read is left out, and the
           # classifier refuses that as infrastructure.
           echo '{}' >"$work/changesets.json"
+          echo '{}' >"$work/changeset-ids.json"
           for stack in "${STACKS[@]}"; do
             if aws cloudformation describe-change-set --stack-name "$stack" \
               --change-set-name "md-release-$RELEASE_ID" --include-property-values \
               --output json >"$work/$stack.changeset.json" 2>/dev/null; then
               jq -c --arg k "$stack" --slurpfile c "$work/$stack.changeset.json" '. + {($k): $c[0]}' \
                 "$work/changesets.json" >"$work/changesets.next" && mv "$work/changesets.next" "$work/changesets.json"
+              # A stack whose ID cannot be read gets none, and the release refuses it.
+              jq -c --arg k "$stack" --slurpfile c "$work/$stack.changeset.json" \
+                '. + {($k): ($c[0].ChangeSetId | split("/") | last)}' \
+                "$work/changeset-ids.json" >"$work/changeset-ids.next" && mv "$work/changeset-ids.next" "$work/changeset-ids.json"
             fi
           done
 
@@ -328,6 +339,9 @@ jobs:
             pointer_etag=""
           fi
 
+          # The hash of the exact bytes stored, for the release job to compare (finding 3).
+          record_sha="$(sha256sum "$work/record.json" | cut -d' ' -f1)"
+          require_value "the record hash" "$record_sha"
           store_put "releases/$RELEASE_ID/record.json" "$work/record.json"
           if jq -e '.latestCandidate != null' "$work/prepare-output.json" >/dev/null; then
             jq .latestCandidate "$work/prepare-output.json" >"$work/pointer.json"
@@ -349,6 +363,8 @@ jobs:
           {
             echo "release_id=$RELEASE_ID"
             echo "releasable=$(jq -r '.record.state == "prepared"' "$work/prepare-output.json")"
+            echo "record_sha256=$record_sha"
+            echo "change_set_ids=$(jq -c . "$work/changeset-ids.json")"
           } >>"$GITHUB_OUTPUT"
 
   release:
@@ -366,6 +382,8 @@ jobs:
       deployments: write
     env:
       RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+      EXPECTED_RECORD_SHA256: ${{ needs.prepare.outputs.record_sha256 }}
+      EXPECTED_CHANGE_SET_IDS: ${{ needs.prepare.outputs.change_set_ids }}
       RELEASE_STORE: ${{ secrets.RELEASE_STORE }}
       SITE_URL: ${{ secrets.SITE_URL }}
       GH_TOKEN: ${{ github.token }}
@@ -445,6 +463,11 @@ jobs:
             exit 1
           }
           record_etag="$STORE_ETAG"
+          # The approval covers the record prepare wrote, so the stored one must be those bytes
+          # (finding 3); the CLI refuses a mismatch before it reads the approval.
+          record_sha="$(sha256sum "$work/record.json" | cut -d' ' -f1)"
+          require_value "the stored record hash" "$record_sha"
+          require_value "the record hash from prepare" "$EXPECTED_RECORD_SHA256"
           known_id=""
           if store_get_optional pointers/known-good.json "$work/known-good.json"; then
             known_id="$(jq -r .current "$work/known-good.json")"
@@ -468,10 +491,12 @@ jobs:
             --slurpfile latest "$work/latest.json" --slurpfile baseline "$work/baseline.json" \
             --arg owner "$GITHUB_REPOSITORY_OWNER" --arg head "$(cat "$RUNNER_TEMP/main-head.txt")" \
             --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson missing "$missing" \
+            --arg recordSha "$record_sha" --arg expectedSha "$EXPECTED_RECORD_SHA256" \
             --argjson audit "$AUDIT_PASSED" '{
               record: $record[0], owner: $owner, approvals: $approvals[0], auditPassed: $audit,
               latestCandidate: $latest[0], mainHead: $head, currentBaseline: $baseline[0],
-              missingChangeSets: $missing, now: $now
+              missingChangeSets: $missing, now: $now,
+              recordSha256: $recordSha, expectedRecordSha256: $expectedSha
             }' >"$work/check-input.json"
 
           if release_cli check-release --input "$work/check-input.json" --output "$work/check-output.json"; then
@@ -538,17 +563,59 @@ jobs:
             store_put "releases/$RELEASE_ID/record.json" "$work/record.json" "$STORE_ETAG"
           }
 
-          transition releasing "{\"startedAt\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}"
+          # What is there now, observed read-only. The decision is the CLI's (finding 5): a
+          # required stack is never skipped, and the change sets and artifacts must be the ones
+          # that were approved (finding 3). An observation that cannot be made is passed on as
+          # absent or empty, which the CLI refuses, rather than ending the step in a raw error.
+          require_value "the change set IDs from prepare" "$EXPECTED_CHANGE_SET_IDS"
+          repository="cdk-hnb659fds-container-assets-$ACCOUNT_ID-us-west-2"
+          bucket="cdk-hnb659fds-assets-$ACCOUNT_ID-us-west-2"
+          change_sets='{}'
           for stack in "${STACKS[@]}"; do
-            # A stack with no change set to run (no changes, or none staged) is skipped.
-            status="$(aws cloudformation describe-change-set --stack-name "$stack" \
-              --change-set-name "md-release-$RELEASE_ID" --query Status --output text 2>/dev/null)" || status=NONE
-            # No changes for this stack: CloudFormation leaves a FAILED change set, so skip it.
-            if [ "$status" != CREATE_COMPLETE ]; then continue; fi
-            aws cloudformation execute-change-set --stack-name "$stack" \
-              --change-set-name "md-release-$RELEASE_ID" >/dev/null 2>&1 || fail change-set-failed
-            aws cloudformation wait stack-update-complete --stack-name "$stack" >/dev/null 2>&1 || fail change-set-failed
+            if aws cloudformation describe-change-set --stack-name "$stack" \
+              --change-set-name "md-release-$RELEASE_ID" --output json >"$work/$stack.observed.json" 2>/dev/null; then
+              change_sets="$(jq -c --arg k "$stack" --slurpfile c "$work/$stack.observed.json" \
+                '. + {($k): {id: $c[0].ChangeSetId, status: $c[0].Status, executionStatus: $c[0].ExecutionStatus}}' \
+                <<<"$change_sets")"
+            else
+              change_sets="$(jq -c --arg k "$stack" '. + {($k): null}' <<<"$change_sets")"
+            fi
           done
+          asset_hash="$(jq -r .artifacts.agentImage.assetHash "$work/record.json")"
+          require_value "the agent image asset hash" "$asset_hash"
+          site_key="$(jq -r .artifacts.siteBundle.objectKey "$work/record.json")"
+          require_value "the site bundle key" "$site_key"
+          observed_digest="$(aws ecr describe-images --repository-name "$repository" \
+            --image-ids "imageTag=md-release-$asset_hash" --query 'imageDetails[0].imageDigest' \
+            --output text 2>/dev/null)" || observed_digest=""
+          observed_site_sha="$(aws s3 cp "s3://$bucket/$site_key" - 2>/dev/null | sha256sum | cut -d' ' -f1)" || observed_site_sha=""
+          jq -n --slurpfile record "$work/record.json" --argjson changeSets "$change_sets" \
+            --argjson expected "$EXPECTED_CHANGE_SET_IDS" --arg digest "$observed_digest" --arg siteSha "$observed_site_sha" '{
+              record: $record[0], changeSets: $changeSets, expectedChangeSetIds: $expected,
+              observed: {agentImageDigest: $digest, siteBundleSha256: $siteSha}
+            }' >"$work/plan-input.json"
+          if ! release_cli plan-execute --input "$work/plan-input.json" --output "$work/plan-output.json"; then
+            # A refusal is recorded, and the run stops without having touched production.
+            if [ -s "$work/plan-output.json" ]; then
+              jq .record "$work/plan-output.json" >"$work/record.json"
+              store_get_optional "releases/$RELEASE_ID/record.json" "$work/discard.json"
+              store_put "releases/$RELEASE_ID/record.json" "$work/record.json" "$STORE_ETAG"
+              put_summary "$work/record.json"
+              echo "The approved release is no longer what was approved; nothing was executed." >&2
+            else
+              echo "The execution plan failed on its input." >&2
+            fi
+            exit 1
+          fi
+
+          transition releasing "{\"startedAt\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}"
+          # Exactly the planned change sets, by ARN, so one recreated under the same name
+          # cannot be run in place of the one that was approved.
+          while IFS=$'\t' read -r stack change_set_id; do
+            aws cloudformation execute-change-set --stack-name "$stack" \
+              --change-set-name "$change_set_id" >/dev/null 2>&1 || fail change-set-failed
+            aws cloudformation wait stack-update-complete --stack-name "$stack" >/dev/null 2>&1 || fail change-set-failed
+          done < <(jq -r '.plan[] | [.stack, .changeSetId] | @tsv' "$work/plan-output.json")
           transition verifying '{}'
 
       # Step 5: verification, bounded at 15 minutes (FR-017). No spend-bearing call is made.

@@ -42,8 +42,9 @@ All statements are Region-scoped to `us-west-2` (`aws:RequestedRegion`) unless t
 
 | Purpose                     | Actions                                                                       | Resource / condition                                                                |
 | --------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Execute staged change sets  | `cloudformation:ExecuteChangeSet`                                              | Agent and Frontend stack ARNs; `cloudformation:ChangeSetName` StringLike `md-release-*` |
+| Execute staged change sets  | `cloudformation:ExecuteChangeSet`                                              | Agent and Frontend stack ARNs; `cloudformation:ChangeSetName` StringLike `md-release-*` **or** `arn:aws:cloudformation:us-west-2:<acct>:changeSet/md-release-*/*`. `release` executes by change set ARN, and which of the two forms IAM evaluates for that call is confirmed in the pilot (tasks.md T049). |
 | Observe                     | `cloudformation:DescribeStacks`, `GetTemplate`, `DescribeChangeSet`, `DescribeStackEvents` | Agent and Frontend stack ARNs                                                      |
+| Re-hash the site archive    | `s3:GetObject`                                                                  | The bootstrap assets bucket under `md-release/*` only (S1). Read-only: `release` can write nothing there. |
 | Re-check and verify         | `bedrock-agentcore:GetAgentRuntime`, `dynamodb:GetItem` (as above)             | As above                                                                            |
 | Release store (write)       | `s3:PutObject`                                                                  | `releases/*` and `pointers/known-good.json` only (S2). It is the only role that can move the known-good pointer. |
 | Release store (read)        | `s3:GetObject`, `s3:ListBucket`                                                 | Release store bucket                                                                |
@@ -88,11 +89,11 @@ Trusted by `cloudformation.amazonaws.com` with `aws:SourceAccount` = this accoun
 1. Each role's trust names exactly one environment subject, the `aud` condition, and no wildcard in `sub`.
 2. No policy in the stack grants `iam:` actions other than `iam:PassRole`, and every `PassRole` names explicit role ARNs (the two CDK-generated runtime ARNs are the accepted pattern exception above, pinned exactly by a test; no `PassRole` resource is a bare `*`).
 3. No statement grants `sts:AssumeRole` on any `cdk-*` bootstrap role, and no role can pass the bootstrap `cfn-exec-role`.
-4. `CreateChangeSet` always carries the `cloudformation:RoleArn` condition, and `ExecuteChangeSet` always carries the `ChangeSetName` condition.
+4. `CreateChangeSet` always carries the `cloudformation:RoleArn` condition, and `ExecuteChangeSet` always carries the `ChangeSetName` condition (the `md-release-*` name pattern, plus its change-set ARN form for `release`).
 5. Nothing grants write access to the control table, Cognito, AgentCore Memory, Budgets or the runtime role's policies (FR-020).
 6. `ecr:BatchDeleteImage` is granted only to `release`, only on the bootstrap container-assets repository. No other delete action on any artifact store exists.
 7. The release store blocks public access, enforces TLS and has versioning enabled.
 8. Every statement in the `prepare`, `release` and service-role policies carries `aws:RequestedRegion` = `us-west-2`, except statements whose actions are global. `ecr:GetAuthorizationToken` is the only statement with a `*` resource (constitution P11, quality gate 7).
-9. `prepare` can write the bootstrap bucket only under `md-release/`, and the release store only under `releases/*` and `pointers/latest-candidate.json`. Only `release` can write `pointers/known-good.json`. The `release` role has no `CreateChangeSet` and no `iam:PassRole`, and neither role has a wildcard `sts:` action.
+9. `prepare` can write the bootstrap bucket only under `md-release/`, and the release store only under `releases/*` and `pointers/latest-candidate.json`. Only `release` can write `pointers/known-good.json`, and `release` can read the bootstrap bucket only under `md-release/` and cannot write it. The `release` role has no `CreateChangeSet` and no `iam:PassRole`, and neither role has a wildcard `sts:` action.
 
 These are behavioral security properties of a file we author. A wrong grant is a human mistake the build would not catch, so these are proper tests, not guard tests.

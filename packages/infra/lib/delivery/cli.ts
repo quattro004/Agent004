@@ -8,7 +8,7 @@
 
 import { checkApproval, type Approval } from './approval.js';
 import { checkAwsCliVersion } from './aws-cli-version.js';
-import { classify } from './classify.js';
+import { classify, type StackName } from './classify.js';
 import { computeDeleteSet, type CleanupInput } from './cleanup.js';
 import { checkFreshness } from './freshness.js';
 import {
@@ -19,6 +19,7 @@ import {
   validateKnownGood,
   validateLatestCandidate,
   validateRecord,
+  type Component,
   type KnownGood,
   type ReleaseRecord,
   type ReleaseState,
@@ -47,6 +48,7 @@ type Json = Record<string, any>;
 const COMMANDS = [
   'prepare',
   'check-release',
+  'plan-execute',
   'record',
   'summary',
   'verify',
@@ -151,6 +153,7 @@ function optionalPointer<T>(
 const HANDLERS: Record<Command, (input: Json, io: CliIo) => Outcome> = {
   prepare,
   'check-release': checkRelease,
+  'plan-execute': planExecute,
   record: recordCommand,
   summary,
   verify,
@@ -240,20 +243,21 @@ function checkRelease(input: Json): Outcome {
     throw new UsageError(`Only a prepared record can be released, not ${record.state}`);
   }
   const now = need<string>(input, 'now');
+  const recordSha256 = need<string>(input, 'recordSha256');
+  const expectedRecordSha256 = need<string>(input, 'expectedRecordSha256');
   const latestCandidate = optionalPointer<{ releaseId: string; commit: string }>(
     input,
     'latestCandidate',
     validateLatestCandidate,
   );
-  const refuse = (state: ReleaseState, reason: string, details: string[]): Outcome => {
-    const next =
-      state === 'refused'
-        ? transition(record, 'refused', {
-            refusal: { reason, details } as ReleaseRecord['refusal'],
-          })
-        : transition(record, state);
-    return { ok: false, result: { record: validated(next), refused: { reason, details } } };
-  };
+  const refuse = (state: ReleaseState, reason: string, details: string[]): Outcome =>
+    refuseRecord(record, state, reason, details);
+
+  // Read first: what the owner approved is what prepare published, whatever else the store now
+  // says. The expected hash comes from prepare's job outputs, which no AWS role can write.
+  if (recordSha256 !== expectedRecordSha256) {
+    return refuse('refused', 'stale', ['the stored record is not the one prepare wrote']);
+  }
 
   const approval = checkApproval(
     need<Approval[]>(input, 'approvals'),
@@ -290,6 +294,91 @@ function checkRelease(input: Json): Outcome {
     ...(approval.goldenSet ? { confirmations: { ...record.confirmations, goldenSet: true } } : {}),
   });
   return { ok: true, result: { record: validated(approved) } };
+}
+
+/** A refusal is a recorded decision: the record moves to its end state and the caller stops. */
+function refuseRecord(
+  record: ReleaseRecord,
+  state: ReleaseState,
+  reason: string,
+  details: string[],
+): Outcome {
+  const next =
+    state === 'refused'
+      ? transition(record, 'refused', {
+          refusal: { reason, details } as ReleaseRecord['refusal'],
+        })
+      : transition(record, state);
+  return { ok: false, result: { record: validated(next), refused: { reason, details } } };
+}
+
+/** The stack each releasable component is deployed by, in the order they are executed. */
+const COMPONENT_STACKS: readonly (readonly [Component, StackName])[] = [
+  ['agent-image', 'MaxHeight-Agent'],
+  ['site-content', 'MaxHeight-Frontend'],
+];
+
+/** A DescribeChangeSet response reduced to what the plan reads; anything else is unreadable. */
+function readObservedChangeSet(
+  value: unknown,
+): { id: string; status: string; executionStatus: string } | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const { id, status, executionStatus } = value as Json;
+  return typeof id === 'string' && typeof status === 'string' && typeof executionStatus === 'string'
+    ? { id, status, executionStatus }
+    : null;
+}
+
+/**
+ * Decides what the release executes, from the approved record alone (PR #125 review, findings 5
+ * and 3). A required stack is never skipped: an unreadable or non-executable change set is a
+ * refusal, because a skipped stack can still pass verification. Each change set must also be
+ * the one prepare created (its UUID is a job output), and the artifacts it points at must still
+ * be the ones that were approved, so deleting and recreating a change set, or overwriting an
+ * archive, after approval cannot change what is deployed.
+ */
+function planExecute(input: Json): Outcome {
+  const record = needRecord(input);
+  if (record.state !== 'approved') {
+    throw new UsageError(`Only an approved record can be executed, not ${record.state}`);
+  }
+  const changeSets = need<Json>(input, 'changeSets');
+  const expectedIds = need<Json>(input, 'expectedChangeSetIds');
+  const observed = need<Json>(input, 'observed');
+  const { components } = record.classification;
+
+  const stale: string[] = [];
+  const plan: { stack: StackName; changeSetId: string }[] = [];
+  for (const [component, stack] of COMPONENT_STACKS) {
+    if (!components.includes(component)) continue;
+    const found = readObservedChangeSet(changeSets[stack]);
+    const expected = expectedIds[stack];
+    if (!found) stale.push(`${stack}: change set could not be read`);
+    else if (found.status !== 'CREATE_COMPLETE' || found.executionStatus !== 'AVAILABLE') {
+      stale.push(`${stack}: change set is not executable`);
+    } else if (typeof expected !== 'string' || expected === '') {
+      stale.push(`${stack}: the change set ID from prepare is missing`);
+    } else if (found.id.split('/').pop() !== expected) {
+      stale.push(`${stack}: change set was replaced since prepare`);
+    } else plan.push({ stack, changeSetId: found.id });
+  }
+  if (
+    components.includes('agent-image') &&
+    observed.agentImageDigest !== record.artifacts.agentImage.digest
+  ) {
+    stale.push('the agent image differs from the one that was approved');
+  }
+  if (
+    components.includes('site-content') &&
+    observed.siteBundleSha256 !== record.artifacts.siteBundle.sha256
+  ) {
+    stale.push('the site bundle differs from the one that was approved');
+  }
+  if (plan.length === 0 && stale.length === 0) {
+    stale.push('the approved record releases no component');
+  }
+  if (stale.length > 0) return refuseRecord(record, 'refused', 'stale', stale);
+  return { ok: true, result: { plan } };
 }
 
 function recordCommand(input: Json): Outcome {

@@ -140,7 +140,7 @@ export class DeliveryStack extends cdk.Stack {
     actions: string[];
     resources: string[];
     equals?: Record<string, string>;
-    like?: Record<string, string>;
+    like?: Record<string, string | string[]>;
     forAllValues?: Record<string, string[]>;
     global?: boolean;
   }): iam.PolicyStatement {
@@ -297,11 +297,20 @@ export class DeliveryStack extends cdk.Stack {
     const role = this.releaseRole;
     const released = [this.stackArn(AGENT_STACK), this.stackArn(FRONTEND_STACK)];
 
+    // Release executes by change set ARN, so a recreated change set of the same name cannot be
+    // run (PR #125 review, finding 3). What `cloudformation:ChangeSetName` holds when an ARN is
+    // passed is not documented, so the name and the ARN form are both allowed, each only for an
+    // md-release-* change set; the pilot (T049) confirms which one IAM evaluates.
     role.addToPolicy(
       this.statement({
         actions: ['cloudformation:ExecuteChangeSet'],
         resources: released,
-        like: { 'cloudformation:ChangeSetName': CHANGE_SET_PREFIX },
+        like: {
+          'cloudformation:ChangeSetName': [
+            CHANGE_SET_PREFIX,
+            `arn:aws:cloudformation:${this.region}:${this.account}:changeSet/${CHANGE_SET_PREFIX}/*`,
+          ],
+        },
       }),
     );
     role.addToPolicy(
@@ -313,6 +322,15 @@ export class DeliveryStack extends cdk.Stack {
           'cloudformation:DescribeStackEvents',
         ],
         resources: released,
+      }),
+    );
+
+    // Re-hashing the site archive before it is deployed: read-only, and only under the release
+    // prefix `prepare` publishes to.
+    role.addToPolicy(
+      this.statement({
+        actions: ['s3:GetObject'],
+        resources: [`${this.bootstrapBucketArn}/${RELEASE_ASSET_PREFIX}*`],
       }),
     );
 
