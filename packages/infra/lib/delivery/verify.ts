@@ -93,15 +93,37 @@ export const REQUIRED_HEADERS = [
 
 const REDIRECTS = new Set([301, 302, 307, 308]);
 
+/** Whether a present header still protects: each rule names what the stack's policy turns on. */
+const HEADER_RULES: Record<(typeof REQUIRED_HEADERS)[number], (value: string) => string | null> = {
+  'content-security-policy': (v) =>
+    /(^|;)\s*default-src\s+\S/i.test(v) ? null : 'has no default-src',
+  'x-content-type-options': (v) => (v.trim().toLowerCase() === 'nosniff' ? null : 'is not nosniff'),
+  'x-frame-options': (v) =>
+    ['deny', 'sameorigin'].includes(v.trim().toLowerCase()) ? null : 'is not DENY or SAMEORIGIN',
+  'referrer-policy': (v) =>
+    ['no-referrer', 'same-origin', 'strict-origin', 'strict-origin-when-cross-origin'].includes(
+      v.trim().toLowerCase(),
+    )
+      ? null
+      : 'is not a strict value',
+  'strict-transport-security': (v) =>
+    /(^|;)\s*max-age=0*[1-9]\d*\s*(;|$)/i.test(v) ? null : 'has no max-age',
+};
+
 /** Check 3: security headers on the site, and plain HTTP redirects to HTTPS. */
 export function checkSecurity(observed: {
   headers: Record<string, string>;
   redirect: { status: number; location: string | null };
 }): CheckResult {
-  const present = new Set(Object.keys(observed.headers).map((name) => name.toLowerCase()));
-  const mismatches = REQUIRED_HEADERS.filter((name) => !present.has(name)).map(
-    (name) => `missing header ${name}`,
+  const headers = new Map(
+    Object.entries(observed.headers).map(([name, value]) => [name.toLowerCase(), value]),
   );
+  const mismatches = REQUIRED_HEADERS.flatMap((name) => {
+    const value = headers.get(name);
+    if (value === undefined) return [`missing header ${name}`];
+    const problem = HEADER_RULES[name](value);
+    return problem ? [`${name} ${problem}`] : [];
+  });
   const { status, location } = observed.redirect;
   if (!REDIRECTS.has(status) || !location?.startsWith('https://')) {
     mismatches.push('http does not redirect to https');

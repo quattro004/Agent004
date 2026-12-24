@@ -163,6 +163,70 @@ describe('verify check 3: security headers and the HTTPS redirect', () => {
     ]);
   });
 
+  // PR #125 review, fourth batch, finding 3: a header that is present but switched off must
+  // not let a regression become known-good.
+  test.each([
+    [
+      'an empty policy',
+      'content-security-policy',
+      '',
+      'content-security-policy has no default-src',
+    ],
+    [
+      'a policy with no default-src',
+      'content-security-policy',
+      "img-src 'self'",
+      'content-security-policy has no default-src',
+    ],
+    [
+      'a sniffing opt-out of nosniff',
+      'x-content-type-options',
+      'sniff',
+      'x-content-type-options is not nosniff',
+    ],
+    [
+      'an ALLOWALL frame option',
+      'x-frame-options',
+      'ALLOWALL',
+      'x-frame-options is not DENY or SAMEORIGIN',
+    ],
+    [
+      'a leaking referrer policy',
+      'referrer-policy',
+      'unsafe-url',
+      'referrer-policy is not a strict value',
+    ],
+    [
+      'a zero HSTS age',
+      'strict-transport-security',
+      'max-age=0',
+      'strict-transport-security has no max-age',
+    ],
+    [
+      'a missing HSTS age',
+      'strict-transport-security',
+      'includeSubDomains',
+      'strict-transport-security has no max-age',
+    ],
+  ])('fails on %s', (_name, header, value, mismatch) => {
+    expect(
+      checkSecurity({ headers: { ...headers, [header]: value }, redirect }).mismatches,
+    ).toEqual([mismatch]);
+  });
+
+  test.each([
+    ['x-frame-options', 'sameorigin'],
+    ['referrer-policy', 'no-referrer'],
+    ['referrer-policy', 'same-origin'],
+    ['referrer-policy', 'strict-origin'],
+    ['x-content-type-options', 'NOSNIFF'],
+    ['strict-transport-security', 'max-age=31536000; includeSubDomains'],
+  ])('still passes %s: %s', (header, value) => {
+    expect(checkSecurity({ headers: { ...headers, [header]: value }, redirect }).result).toBe(
+      'pass',
+    );
+  });
+
   test.each([
     ['no redirect', { status: 200, location: null }],
     ['a redirect to http', { status: 301, location: 'http://example.invalid/' }],
