@@ -1,0 +1,8 @@
+{
+  "_provisional": "Hand-written from the documented DescribeChangeSet shape. T048 replaces it with a captured, sanitized change set.",
+  "StackName": "MaxHeight-Frontend",
+  "ChangeSetName": "md-release-20261218T101500Z-abc1234",
+  "Status": "FAILED",
+  "StatusReason": "The submitted information didn't contain changes. Submit different information to create a change set.",
+  "Changes": []
+}

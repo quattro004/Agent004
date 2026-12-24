@@ -1,0 +1,215 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/quattro004/Agent004/specs/004-continuous-delivery/contracts/release-record.schema.json",
+  "title": "Max Height release record",
+  "description": "One release or rollback attempt. Stored privately in the release store: prepare writes candidates/<releaseId>/record.json, and release writes the decided record to releases/<releaseId>/record.json. See data-model.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "releaseId",
+    "kind",
+    "commit",
+    "deployedCommitBefore",
+    "classification",
+    "artifacts",
+    "baseline",
+    "state",
+    "runUrl",
+    "preparedAt"
+  ],
+  "properties": {
+    "releaseId": { "type": "string", "pattern": "^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{7}$" },
+    "kind": { "enum": ["release", "rollback"] },
+    "rollbackOf": { "$ref": "#/properties/releaseId" },
+    "commit": { "$ref": "#/$defs/sha" },
+    "deployedCommitBefore": { "oneOf": [{ "$ref": "#/$defs/sha" }, { "const": "unknown" }] },
+    "classification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["class", "components", "reasons"],
+      "properties": {
+        "class": { "enum": ["no-op", "routine", "behavior-change", "infrastructure", "unsafe"] },
+        "components": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "enum": ["agent-image", "site-content"] }
+        },
+        "reasons": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "artifacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "agentImage",
+        "siteBundle",
+        "entryAssets",
+        "siteMarker",
+        "assembly",
+        "templateSha256"
+      ],
+      "properties": {
+        "agentImage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["digest", "assetHash"],
+          "properties": {
+            "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+            "assetHash": { "type": "string" }
+          }
+        },
+        "siteBundle": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["objectKey", "versionId", "sha256"],
+          "properties": {
+            "objectKey": { "type": "string" },
+            "versionId": {
+              "description": "The S3 object version of the archive at preparation. The release checks that it is still the current version immediately before and after the frontend stack runs.",
+              "type": "string",
+              "minLength": 1
+            },
+            "sha256": { "$ref": "#/$defs/sha256" }
+          }
+        },
+        "entryAssets": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "siteMarker": {
+          "description": "The hash `release.json` holds, which the frontend build computes over every file the site serves. Verify compares the live site's marker with this, so a release that changes only public/ or index.html is still told apart from the one before it.",
+          "$ref": "#/$defs/sha256"
+        },
+        "assembly": { "type": "string" },
+        "templateSha256": { "$ref": "#/$defs/perStackSha256" }
+      }
+    },
+    "baseline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["knownGoodReleaseId", "stackStatus", "deployedTemplateSha256", "drift", "hardStopActive"],
+      "properties": {
+        "knownGoodReleaseId": { "oneOf": [{ "$ref": "#/properties/releaseId" }, { "type": "null" }] },
+        "stackStatus": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["MaxHeight-Agent", "MaxHeight-Frontend"],
+          "properties": {
+            "MaxHeight-Agent": { "type": "string" },
+            "MaxHeight-Frontend": { "type": "string" }
+          }
+        },
+        "deployedTemplateSha256": { "$ref": "#/$defs/perStackSha256" },
+        "drift": { "type": "array", "items": { "type": "string" } },
+        "hardStopActive": { "type": "boolean" }
+      }
+    },
+    "state": {
+      "enum": ["prepared", "superseded", "refused", "rejected", "approved", "releasing", "failed", "verifying", "verified"]
+    },
+    "refusal": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["reason", "details"],
+          "properties": {
+            "reason": {
+              "enum": [
+                "no-op",
+                "superseded",
+                "stale",
+                "infrastructure",
+                "unsafe",
+                "drift",
+                "hard-stop",
+                "audit",
+                "artifacts-missing",
+                "rollback-target-invalid"
+              ]
+            },
+            "details": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      ]
+    },
+    "failureReason": {
+      "oneOf": [{ "type": "null" }, { "enum": ["change-set-failed", "verification-failed", "interrupted", "site-bundle-changed"] }]
+    },
+    "approver": { "type": ["string", "null"] },
+    "confirmations": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "goldenSet": { "type": "boolean" },
+        "hardStop": { "type": "boolean" },
+        "humanCheck": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["result"],
+          "properties": {
+            "result": { "enum": ["pass", "fail"] },
+            "note": { "type": "string" }
+          }
+        }
+      }
+    },
+    "verification": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["result", "checks"],
+          "properties": {
+            "result": { "enum": ["pass", "fail", "timeout"] },
+            "checks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "result"],
+                "properties": {
+                  "name": { "type": "string" },
+                  "result": { "enum": ["pass", "fail", "skipped"] }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "runUrl": { "type": "string", "pattern": "^https://github\\.com/quattro004/Agent004/actions/runs/[0-9]+" },
+    "preparedAt": { "$ref": "#/$defs/timestamp" },
+    "approvedAt": { "$ref": "#/$defs/timestamp" },
+    "startedAt": { "$ref": "#/$defs/timestamp" },
+    "endedAt": { "$ref": "#/$defs/timestamp" }
+  },
+  "$defs": {
+    "sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "perStackSha256": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["MaxHeight-Agent", "MaxHeight-Frontend"],
+      "properties": {
+        "MaxHeight-Agent": { "$ref": "#/$defs/sha256" },
+        "MaxHeight-Frontend": { "$ref": "#/$defs/sha256" }
+      }
+    }
+  },
+  "allOf": [
+    { "if": { "properties": { "kind": { "const": "rollback" } } }, "then": { "required": ["rollbackOf"] } },
+    { "if": { "properties": { "state": { "const": "refused" } } }, "then": { "required": ["refusal"] } },
+    {
+      "if": { "properties": { "state": { "const": "failed" } } },
+      "then": { "required": ["failureReason"], "properties": { "failureReason": { "type": "string" } } }
+    },
+    {
+      "if": { "properties": { "classification": { "properties": { "class": { "const": "behavior-change" } } } } },
+      "then": {
+        "if": { "properties": { "state": { "enum": ["approved", "releasing", "verifying", "verified", "failed"] } } },
+        "then": { "required": ["confirmations"], "properties": { "confirmations": { "required": ["goldenSet"] } } }
+      }
+    }
+  ]
+}
