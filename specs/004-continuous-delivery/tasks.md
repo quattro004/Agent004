@@ -259,7 +259,7 @@
   - the release-time hard-stop re-check honors a confirmation recorded at preparation, and refuses when the halt appeared after preparation without one;
   - `record-human-check` writes only `confirmations.humanCheck` for an existing release ID. An unknown ID exits non-zero, which fails the run; it is not a refusal (T050 relies on this).
 - [ ] T045 [US5] GREEN: Implement until T044 passes. Wire the `CONTROL#HALT` `GetItem` into `prepare`, and re-check it in `release`. Add the `record-human-check` dispatch path in `production-prepare` (`contracts/release-workflow.md`). Check: the dispatch in T050 writes the confirmation.
-- [ ] T046 [US5] Pause and resume drill (quickstart, pause/resume). Run `gh variable delete RELEASE_ENABLED`, merge a trivial change and confirm the `release.yml` run skips every job. Then run `gh variable set RELEASE_ENABLED --body true` and dispatch `prepare-latest`. Until T052, delete the variable again afterwards (FR-016 gate; C39).
+- [ ] T046 [US5] Pause and resume drill (quickstart, pause/resume). Run `gh variable delete RELEASE_ENABLED`, merge a trivial change and confirm the `release.yml` run skips every job. Then run `gh variable set RELEASE_ENABLED --body true` and dispatch `prepare-latest`. Add one check: with the variable deleted, approve a run that was prepared before the pause, and confirm its `Confirm releases are still switched on` step fails before any credentials are assumed (C53). Until T052, delete the variable again afterwards (FR-016 gate; C39).
 
 ---
 

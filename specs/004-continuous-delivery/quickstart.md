@@ -86,7 +86,11 @@ A rollback past an infrastructure change deployed by hand is refused as `infrast
 
 ## 5. Pause and resume
 
-- **Pause**: `gh variable delete RELEASE_ENABLED` (or `gh workflow disable release.yml`). Reject any run already waiting for approval.
+- **Pause**, in this order:
+  1. `gh variable delete RELEASE_ENABLED` (or `gh workflow disable release.yml`).
+  2. Reject every run waiting for approval: open **Actions → Release**, open each waiting run, and choose **Reject**. Do this before you approve anything else.
+  3. Check that none is waiting. A run that is approved during a pause refuses at its first step, after approval and before any credentials, so this is a second barrier, not the only one.
+- Pausing does not cancel a run that is already preparing. Let it finish, or cancel it in the Actions UI; either way nothing is released.
 - **Resume**: `gh variable set RELEASE_ENABLED --body true` (and `gh workflow enable release.yml` if it was disabled). The next green `main` commit prepares a candidate, or dispatch `prepare-latest`.
 
 ## 6. Infrastructure changes
