@@ -261,9 +261,12 @@ export class DeliveryStack extends cdk.Stack {
     // S1: objects only under the release prefix. Listing and the location stay bucket-wide so
     // a missing key answers 404 rather than 403 (the asset publisher probes for existing
     // objects); that exposes key names, never contents.
+    // `prepare` downloads the site archive by the object version it recorded, and S3 authorizes
+    // `get-object --version-id` as GetObjectVersion, not GetObject (PR #125 review, fourth batch,
+    // finding 2). `release` never reads by version.
     role.addToPolicy(
       this.statement({
-        actions: ['s3:PutObject', 's3:GetObject'],
+        actions: ['s3:PutObject', 's3:GetObject', 's3:GetObjectVersion'],
         resources: [`${this.bootstrapBucketArn}/${RELEASE_ASSET_PREFIX}*`],
       }),
     );

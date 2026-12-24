@@ -339,6 +339,18 @@ describe('MaxHeight-Delivery: permissions (delivery-iam.md properties 2-6 and 8)
       expect(puts(RELEASE).filter((r) => r.startsWith(BOOTSTRAP))).toEqual([]);
     });
 
+    // PR #125 review, fourth batch, finding 2: prepare downloads the site archive by the object
+    // version it recorded (`get-object --version-id`), which S3 authorizes as GetObjectVersion.
+    test('prepare may read object versions under md-release/ only; release never needs to', () => {
+      const versionReads = (roleName: string): string[] =>
+        statementsOf(roleName)
+          .filter((s) => asArray(s.Action).includes('s3:GetObjectVersion'))
+          .flatMap((s) => asArray(s.Resource).map(arnText));
+
+      expect(versionReads(PREPARE)).toEqual([`${BOOTSTRAP}/md-release/*`]);
+      expect(versionReads(RELEASE)).toEqual([]);
+    });
+
     test('prepare reads the bootstrap bucket only under md-release/, but may list it', () => {
       const reads = statementsOf(PREPARE).filter(
         (s) =>
