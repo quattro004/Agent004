@@ -62,6 +62,7 @@ const COMMANDS = [
   'cleanup',
   'check-image-delete',
   'check-image-tags',
+  'check-image-provenance',
   'check-change-set-templates',
   'in-flight-runs',
   'check-aws-cli',
@@ -174,6 +175,7 @@ const HANDLERS: Record<Command, (input: Json, io: CliIo) => Outcome> = {
   cleanup,
   'check-image-delete': checkImageDelete,
   'check-image-tags': checkImageTags,
+  'check-image-provenance': checkImageProvenance,
   'check-change-set-templates': checkChangeSetTemplates,
   'in-flight-runs': inFlightRunsCommand,
   'check-aws-cli': checkAwsCli,
@@ -631,6 +633,57 @@ function checkImageTags(input: Json): Outcome {
   return {
     ok,
     result: { ok, ...(ok ? {} : { message: 'The image is not tagged only by releases.' }) },
+  };
+}
+
+const IMAGE_DIGEST = /^sha256:[0-9a-f]{64}$/;
+
+function digestField(value: unknown, name: string): string {
+  if (typeof value !== 'string' || !IMAGE_DIGEST.test(value)) {
+    throw new UsageError(`"${name}" must be a sha256 digest`);
+  }
+  return value;
+}
+
+/**
+ * The tag `md-release-<hash>` is not proof of what is in it: the prepare role can write any tag
+ * first, and CDK skips both the build and the push when the tag exists. An image this run
+ * built (a local image ID is present) must be the one the registry holds. One that already
+ * existed was not built here, so it must be a digest a release or the running runtime vouches
+ * for; neither is something the prepare role can write.
+ */
+function checkImageProvenance(input: Json): Outcome {
+  const digest = digestField(input.digest, 'digest');
+  const config = input.registryConfigDigest;
+  const registryConfig = config == null ? null : digestField(config, 'registryConfigDigest');
+  const local = input.localImageId;
+  const localImageId = local == null || local === '' ? null : digestField(local, 'localImageId');
+  const attested = need<unknown[]>(input, 'attestedDigests');
+  if (!Array.isArray(attested)) throw new UsageError('"attestedDigests" must be a list');
+  const vouched = attested.map((value) => digestField(value, 'attestedDigests'));
+
+  if (localImageId !== null) {
+    const ok = localImageId === digest || localImageId === registryConfig;
+    return {
+      ok,
+      result: {
+        ok,
+        ...(ok ? {} : { message: 'The image in the repository is not the one this run built.' }),
+      },
+    };
+  }
+  const ok = vouched.includes(digest);
+  return {
+    ok,
+    result: {
+      ok,
+      ...(ok
+        ? {}
+        : {
+            message:
+              'The image tag existed before this run and no release or running runtime vouches for it.',
+          }),
+    },
   };
 }
 

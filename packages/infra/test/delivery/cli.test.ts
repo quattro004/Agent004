@@ -1325,6 +1325,67 @@ describe('delivery CLI: check-change-set-templates', () => {
   });
 });
 
+// PR #125 review, fourth batch, finding 1: a tag the prepare role can pre-create is no proof of
+// what was built. CDK skips both build and push when the tag already exists, so an image this
+// run built is compared with the registry's, and one that already existed must be a digest a
+// release attested (a release record, or what production runs).
+describe('delivery CLI: check-image-provenance', () => {
+  const digest = `sha256:${'a'.repeat(64)}`;
+  const config = `sha256:${'b'.repeat(64)}`;
+  const other = `sha256:${'c'.repeat(64)}`;
+  const base = { digest, registryConfigDigest: config, localImageId: null, attestedDigests: [] };
+
+  test.each([
+    ['the registry config digest (classic image store)', config],
+    ['the registry manifest digest (containerd image store)', digest],
+  ])('a fresh push whose local image ID is %s exits 0', (_name, localImageId) => {
+    const h = harness({ 'in.json': { ...base, localImageId } });
+
+    expect(h.run('check-image-provenance', '--input', 'in.json')).toBe(0);
+  });
+
+  test('a fresh push whose registry image is not the local one exits 1, whatever is attested', () => {
+    const h = harness({ 'in.json': { ...base, localImageId: other, attestedDigests: [digest] } });
+
+    expect(h.run('check-image-provenance', '--input', 'in.json')).toBe(1);
+    expect(h.out().message).toBe('The image in the repository is not the one this run built.');
+  });
+
+  test('a reused image that a release attested exits 0', () => {
+    const h = harness({ 'in.json': { ...base, attestedDigests: [other, digest] } });
+
+    expect(h.run('check-image-provenance', '--input', 'in.json')).toBe(0);
+  });
+
+  test('a reused image that no release attests exits 1', () => {
+    const h = harness({ 'in.json': { ...base, attestedDigests: [other] } });
+
+    expect(h.run('check-image-provenance', '--input', 'in.json')).toBe(1);
+    expect(h.out().message).toBe(
+      'The image tag existed before this run and no release or running runtime vouches for it.',
+    );
+  });
+
+  test('an empty local image ID means the image was not built here', () => {
+    const h = harness({ 'in.json': { ...base, localImageId: '', attestedDigests: [] } });
+
+    expect(h.run('check-image-provenance', '--input', 'in.json')).toBe(1);
+  });
+
+  test.each([
+    ['a digest that is not a sha256', { digest: 'nope' }],
+    ['a local image ID that is not a sha256', { localImageId: 'latest' }],
+    ['an attested list holding a non-digest', { attestedDigests: ['nope'] }],
+    ['an attested value that is not a list', { attestedDigests: digest }],
+    ['a registry config digest that is not a sha256', { registryConfigDigest: 'x' }],
+  ])('exits 2 for %s, never treating it as a match', (_name, change) => {
+    const h = harness({ 'in.json': { ...base, localImageId: config, ...change } });
+
+    expect(h.run('check-image-provenance', '--input', 'in.json')).toBe(2);
+    expect(h.stderr()).not.toContain('Unknown command');
+  });
+});
+
 // PR #125 review, third batch, finding 4: the tags are read again right before a delete.
 describe('delivery CLI: check-image-tags', () => {
   test.each([

@@ -306,6 +306,50 @@ jobs:
           digest="$(aws_run "Reading the agent image digest" ecr describe-images --repository-name "$repository" \
             --image-ids "imageTag=md-release-$hash" --query 'imageDetails[0].imageDigest' --output text)"
           require_value "the agent image digest" "$digest"
+          # The tag is not proof of what is in it. The prepare role can write any tag first, and
+          # cdk skips both the build and the push when the tag exists (cdk 2.1149.0
+          # ContainerImageAssetHandler), so an image this run built is compared with the registry's
+          # and one that already existed must be vouched for by a release or the running runtime
+          # (PR #125 review, fourth batch, finding 1). The local image is tagged
+          # cdkasset-<lowercase hash> by cdk-assets. Both reads run at the top level, so a failed
+          # one stops the job; a missing local image only means this run did not build it.
+          docker image inspect "cdkasset-${hash,,}" --format '{{.Id}}' >"$work/local-image-id.txt" 2>/dev/null || : >"$work/local-image-id.txt"
+          aws_run "Reading the agent image manifest" ecr batch-get-image --repository-name "$repository" \
+            --image-ids "imageTag=md-release-$hash" --query 'images[0].imageManifest' --output text >"$work/image-manifest.json"
+          jq -r '.config.digest // empty' "$work/image-manifest.json" >"$work/registry-config-digest.txt"
+          # What a release or production already stands behind: the known-good record's image and
+          # the image the runtime runs now (a manual Agent deploy can move it without a record).
+          # Neither is something the prepare role can write.
+          if [ -n "$known_id" ]; then
+            jq -r '.artifacts.agentImage.digest // empty' "$work/known-record.json" >"$work/vouched-known.txt"
+          else
+            : >"$work/vouched-known.txt"
+          fi
+          aws_run "Reading the runtime id" cloudformation describe-stacks --stack-name MaxHeight-Agent \
+            --query "Stacks[0].Outputs[?OutputKey=='RuntimeId'].OutputValue | [0]" --output text >"$work/live-runtime-id.txt"
+          runtime_id="$(cat "$work/live-runtime-id.txt")"
+          require_value "the runtime id" "$runtime_id"
+          aws_run "Reading the live runtime" bedrock-agentcore-control get-agent-runtime --agent-runtime-id "$runtime_id" \
+            --output json >"$work/live-runtime.json"
+          live_uri="$(jq -r '.agentRuntimeArtifact.containerConfiguration.containerUri' "$work/live-runtime.json")"
+          require_value "the live image URI" "$live_uri"
+          aws_run "Reading the live image digest" ecr describe-images --repository-name "$repository" \
+            --image-ids "imageTag=${live_uri##*:}" --query 'imageDetails[0].imageDigest' --output text >"$work/vouched-live.txt"
+          jq -n --arg digest "$digest" --rawfile local "$work/local-image-id.txt" \
+            --rawfile config "$work/registry-config-digest.txt" --rawfile known "$work/vouched-known.txt" \
+            --rawfile live "$work/vouched-live.txt" '
+            def clean: gsub("\\s"; "");
+            {
+              digest: $digest,
+              registryConfigDigest: (if ($config | clean) == "" then null else ($config | clean) end),
+              localImageId: ($local | clean),
+              attestedDigests: [($known | clean), ($live | clean)] | map(select(length > 0))
+            }' >"$work/provenance-input.json"
+          rm -f "$work/provenance-output.json"
+          if ! release_cli check-image-provenance --input "$work/provenance-input.json" --output "$work/provenance-output.json"; then
+            if [ -s "$work/provenance-output.json" ]; then jq -r .message "$work/provenance-output.json" >&2; fi
+            exit 1
+          fi
           site_key="$(jq -r '.Resources | to_entries[]
             | select(.value.Type == "Custom::CDKBucketDeployment")
             | .value.Properties.SourceObjectKeys[0]' "$assets/MaxHeight-Frontend.template.json")"
