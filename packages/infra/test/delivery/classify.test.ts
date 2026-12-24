@@ -371,4 +371,31 @@ describe('classify escalation E1: persona source (classification.md)', () => {
 
     expect(response.class).toBe('behavior-change');
   });
+
+  // The stutter-to-SSML transform shapes how the character sounds, so it is persona source too.
+  test('a change to the stutter-to-SSML transform is a persona change', () => {
+    const response = classify({
+      changeSets: { ...noChanges, 'MaxHeight-Agent': fixture('agent-image-only') },
+      changedPaths: ['packages/agent/src/voice/ssml.ts'],
+    });
+
+    expect(response).toEqual({
+      class: 'behavior-change',
+      components: ['agent-image'],
+      reasons: ['system prompt or persona source changed'],
+    });
+  });
+
+  test('other voice files do not escalate', () => {
+    const response = classify({
+      changeSets: { ...noChanges, 'MaxHeight-Agent': fixture('agent-image-only') },
+      changedPaths: [
+        'packages/agent/src/voice/ssml.test.ts',
+        'packages/agent/src/voice/ssml.tsx',
+        'packages/agent/src/voice/index.ts',
+      ],
+    });
+
+    expect(response.class).toBe('routine');
+  });
 });

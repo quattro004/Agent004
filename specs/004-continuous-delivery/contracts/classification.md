@@ -31,7 +31,7 @@ Escalation from source paths may only raise the class, never lower it:
 
 | #   | Condition                                                                                          | Effect                                              |
 | --- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| E1  | A changed path under `packages/agent/src/personality/` and the result so far is `routine`         | `behavior-change`, reason "system prompt or persona source changed" |
+| E1  | A changed path under `packages/agent/src/personality/`, or the stutter-to-SSML transform `packages/agent/src/voice/ssml.ts`, and the result so far is `routine` | `behavior-change`, reason "system prompt or persona source changed" |
 | E2  | Changed paths are `unknown` (pilot) and the result so far is `routine`                            | `behavior-change`, reason "baseline commit unknown"  |
 | E3  | The live stack templates are not the known-good release's (`knownGoodTemplateSha256`), and the result so far is `routine` | `behavior-change`, reason "production does not match the known-good release"; the commit range is treated as `unknown` (C40) |
 

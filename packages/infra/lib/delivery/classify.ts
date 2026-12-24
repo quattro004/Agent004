@@ -54,7 +54,11 @@ const RUNTIME = 'AWS::BedrockAgentCore::Runtime';
 const IMAGE_URI_PATH = '/Properties/AgentRuntimeArtifact/ContainerConfiguration/ContainerUri';
 const SITE_DEPLOYMENT = 'Custom::CDKBucketDeployment';
 const SITE_PROPERTIES = new Set(['SourceObjectKeys', 'SourceMarkers']);
-const PERSONA_PATH = 'packages/agent/src/personality/';
+const PERSONA_PATHS = [
+  'packages/agent/src/personality/',
+  // The stutter-to-SSML transform shapes how the character sounds.
+  'packages/agent/src/voice/ssml.ts',
+];
 const NO_CHANGES_REASON = /didn't contain changes|No updates are to be performed/i;
 
 /** Logical IDs reach a public summary, so only a plain identifier is repeated. */
@@ -173,7 +177,13 @@ export function classify(input: ClassifyInput): Classification {
       reasons: ['a changed path could not be read safely, so a persona change cannot be ruled out'],
     };
   }
-  if (paths.some((path) => path.startsWith(PERSONA_PATH))) {
+  if (
+    paths.some((path) =>
+      PERSONA_PATHS.some((persona) =>
+        persona.endsWith('/') ? path.startsWith(persona) : path === persona,
+      ),
+    )
+  ) {
     return {
       class: 'behavior-change',
       components: routineComponents,
