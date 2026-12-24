@@ -93,10 +93,34 @@ export const REQUIRED_HEADERS = [
 
 const REDIRECTS = new Set([301, 302, 307, 308]);
 
+/** A policy's directives by name; the first occurrence wins, as in the CSP spec. */
+function cspDirectives(policy: string): Map<string, string[]> {
+  const directives = new Map<string, string[]>();
+  for (const part of policy.split(';')) {
+    const [name, ...sources] = part.trim().toLowerCase().split(/\s+/);
+    if (name && !directives.has(name)) directives.set(name, sources);
+  }
+  return directives;
+}
+
+/** Whether a present policy still limits scripts to this site, the only source the stack allows. */
+function cspProblem(policy: string): string | null {
+  const directives = cspDirectives(policy);
+  if (!directives.has('default-src')) return 'has no default-src';
+  if ([...directives.values()].flat().some((source) => source.includes('*'))) {
+    return 'allows a wildcard source';
+  }
+  // script-src overrides default-src for scripts, so it is the one that must hold.
+  const scripts = directives.get('script-src') ?? directives.get('default-src') ?? [];
+  if (scripts.some((source) => source === "'unsafe-inline'" || source === "'unsafe-eval'")) {
+    return 'allows unsafe script sources';
+  }
+  return scripts.every((source) => source === "'self'") ? null : "does not limit scripts to 'self'";
+}
+
 /** Whether a present header still protects: each rule names what the stack's policy turns on. */
 const HEADER_RULES: Record<(typeof REQUIRED_HEADERS)[number], (value: string) => string | null> = {
-  'content-security-policy': (v) =>
-    /(^|;)\s*default-src\s+\S/i.test(v) ? null : 'has no default-src',
+  'content-security-policy': cspProblem,
   'x-content-type-options': (v) => (v.trim().toLowerCase() === 'nosniff' ? null : 'is not nosniff'),
   'x-frame-options': (v) =>
     ['deny', 'sameorigin'].includes(v.trim().toLowerCase()) ? null : 'is not DENY or SAMEORIGIN',

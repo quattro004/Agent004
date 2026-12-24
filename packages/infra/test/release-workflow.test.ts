@@ -68,6 +68,19 @@ describe('release.yml shell steps', () => {
   });
 });
 
+// PR #125 review: a release that is paused after preparation must not run. Deleting the variable
+// stops new runs, but an approved one that already started would otherwise still execute.
+describe('release.yml release job', () => {
+  test('re-reads the enablement switch before it uses any credentials', () => {
+    const releaseJob = workflow.slice(workflow.search(/^ {2}release:$/m));
+    const switchAt = releaseJob.indexOf('RELEASE_ENABLED');
+    const credentialsAt = releaseJob.indexOf('configure-aws-credentials');
+
+    expect(switchAt).toBeGreaterThan(-1);
+    expect(credentialsAt).toBeGreaterThan(switchAt);
+  });
+});
+
 // The workflow is on the moment it merges, and that merge's own CI run fires it before anyone
 // can disable it, so a repository variable that is off by default is the gate (FR-016; PR #125
 // review, second batch, finding 1). A run the gate skips must also stay out of the shared

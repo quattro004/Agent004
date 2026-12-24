@@ -97,6 +97,22 @@ describe('freshness (FR-004, FR-005, research R3)', () => {
     expect(result).toMatchObject({ fresh: false, reason: 'stale' });
   });
 
+  // PR #125 review: a stack mid-update matches its own prepared status, so comparing the two
+  // alone let a release run during another update.
+  test('a stack still mid-update is stale even though its status has not changed', () => {
+    const changing = {
+      ...baseline,
+      stackStatus: {
+        'MaxHeight-Agent': 'UPDATE_IN_PROGRESS',
+        'MaxHeight-Frontend': 'UPDATE_COMPLETE',
+      },
+    };
+    const result = checkFreshness(input({ baseline: changing, currentBaseline: changing }));
+
+    expect(result).toMatchObject({ fresh: false, reason: 'stale' });
+    expect(result).toHaveProperty('details', [expect.stringContaining('MaxHeight-Agent')]);
+  });
+
   test('a missing change set makes the candidate stale', () => {
     const result = checkFreshness(input({ missingChangeSets: ['MaxHeight-Frontend'] }));
 

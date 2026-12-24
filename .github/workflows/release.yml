@@ -150,8 +150,12 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 
+      # Dependency lifecycle scripts do not run here. The job holds id-token: write for the whole
+      # job, so a script in a locked dependency could otherwise request a token before the
+      # credentials step (PR #125 review). The allowlisted builds (esbuild, unrs-resolver) run
+      # without their install scripts.
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --ignore-scripts
 
       # Fails now, with a clear message, if the AWS CLI is too old for the release store's
       # conditional writes, rather than part-way through a release.
@@ -321,9 +325,9 @@ jobs:
           # the image the runtime runs now (a manual Agent deploy can move it without a record).
           # Neither is something the prepare role can write.
           if [ -n "$known_id" ]; then
-            jq -r '.artifacts.agentImage.digest // empty' "$work/known-record.json" >"$work/vouched-known.txt"
+            jq -c '[(.artifacts.agentImage // empty) | {assetHash, digest}]' "$work/known-record.json" >"$work/vouched-known.json"
           else
-            : >"$work/vouched-known.txt"
+            echo '[]' >"$work/vouched-known.json"
           fi
           aws_run "Reading the runtime id" cloudformation describe-stacks --stack-name MaxHeight-Agent \
             --query "Stacks[0].Outputs[?OutputKey=='RuntimeId'].OutputValue | [0]" --output text >"$work/live-runtime-id.txt"
@@ -333,17 +337,23 @@ jobs:
             --output json >"$work/live-runtime.json"
           live_uri="$(jq -r '.agentRuntimeArtifact.containerConfiguration.containerUri' "$work/live-runtime.json")"
           require_value "the live image URI" "$live_uri"
+          live_tag="${live_uri##*:}"
           aws_run "Reading the live image digest" ecr describe-images --repository-name "$repository" \
-            --image-ids "imageTag=${live_uri##*:}" --query 'imageDetails[0].imageDigest' --output text >"$work/vouched-live.txt"
-          jq -n --arg digest "$digest" --rawfile local "$work/local-image-id.txt" \
-            --rawfile config "$work/registry-config-digest.txt" --rawfile known "$work/vouched-known.txt" \
-            --rawfile live "$work/vouched-live.txt" '
+            --image-ids "imageTag=$live_tag" --query 'imageDetails[0].imageDigest' --output text >"$work/vouched-live.txt"
+          # The live image is vouched under the asset hash its tag names, so it cannot stand for another hash.
+          jq -n --arg hash "${live_tag#md-release-}" --rawfile digest "$work/vouched-live.txt" '
+            ($digest | gsub("\\s"; "")) as $d
+            | [if $d == "" then empty else {assetHash: $hash, digest: $d} end]' >"$work/vouched-live.json"
+          jq -n --arg digest "$digest" --arg hash "$hash" --rawfile local "$work/local-image-id.txt" \
+            --rawfile config "$work/registry-config-digest.txt" \
+            --slurpfile known "$work/vouched-known.json" --slurpfile live "$work/vouched-live.json" '
             def clean: gsub("\\s"; "");
             {
+              assetHash: $hash,
               digest: $digest,
               registryConfigDigest: (if ($config | clean) == "" then null else ($config | clean) end),
               localImageId: ($local | clean),
-              attestedDigests: [($known | clean), ($live | clean)] | map(select(length > 0))
+              attestedImages: ($known[0] + $live[0])
             }' >"$work/provenance-input.json"
           rm -f "$work/provenance-output.json"
           if ! release_cli check-image-provenance --input "$work/provenance-input.json" --output "$work/provenance-output.json"; then
@@ -513,6 +523,24 @@ jobs:
             aws_run "Archiving the $stack asset manifest" s3 cp "$assets/$stack.assets.json" "s3://$RELEASE_STORE/candidates/$RELEASE_ID/assembly/" >/dev/null
           done
 
+          # A release executes only the change set of the candidate the pointer names, so every other
+          # md-release-* change set is removed now. Left in place, a superseded or refused one could
+          # still be executed by hand (PR #125 review).
+          keep=""
+          if store_get_optional pointers/latest-candidate.json "$work/current-pointer.json"; then
+            keep="md-release-$(jq -r .releaseId "$work/current-pointer.json")"
+          fi
+          for stack in "${STACKS[@]}"; do
+            aws_run "Listing the change sets of $stack" cloudformation list-change-sets --stack-name "$stack" \
+              --output json >"$work/$stack.change-sets.json"
+            jq -r '.Summaries[]?.ChangeSetName | select(startswith("md-release-"))' "$work/$stack.change-sets.json" \
+              | grep -vxF "$keep" >"$work/$stack.stale-change-sets.txt" || true
+            while IFS= read -r name <&3; do
+              aws_run "Removing the change set $name from $stack" cloudformation delete-change-set \
+                --stack-name "$stack" --change-set-name "$name"
+            done 3<"$work/$stack.stale-change-sets.txt"
+          done
+
           put_summary "$work/record.json"
           {
             echo "release_id=$RELEASE_ID"
@@ -550,6 +578,18 @@ jobs:
       SITE_URL: ${{ secrets.SITE_URL }}
       GH_TOKEN: ${{ github.token }}
     steps:
+      # The job-level `if` was evaluated when the run was queued. A run that was paused after
+      # preparation and then approved would otherwise still release, so the switch is read again
+      # here, after approval and before any credentials (PR #125 review).
+      - name: Confirm releases are still switched on
+        env:
+          RELEASE_ENABLED: ${{ vars.RELEASE_ENABLED }}
+        run: |
+          if [ "$RELEASE_ENABLED" != 'true' ]; then
+            echo "Releases were switched off after this candidate was prepared, so nothing was released." >&2
+            exit 1
+          fi
+
       - name: Checkout the candidate commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -569,7 +609,7 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Check the AWS CLI version
         run: |

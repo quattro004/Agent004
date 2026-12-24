@@ -637,6 +637,7 @@ function checkImageTags(input: Json): Outcome {
 }
 
 const IMAGE_DIGEST = /^sha256:[0-9a-f]{64}$/;
+const ASSET_HASH = /^[0-9a-f]+$/;
 
 function digestField(value: unknown, name: string): string {
   if (typeof value !== 'string' || !IMAGE_DIGEST.test(value)) {
@@ -653,14 +654,15 @@ function digestField(value: unknown, name: string): string {
  * for; neither is something the prepare role can write.
  */
 function checkImageProvenance(input: Json): Outcome {
+  const assetHash = hashField(input.assetHash, 'assetHash');
   const digest = digestField(input.digest, 'digest');
   const config = input.registryConfigDigest;
   const registryConfig = config == null ? null : digestField(config, 'registryConfigDigest');
   const local = input.localImageId;
   const localImageId = local == null || local === '' ? null : digestField(local, 'localImageId');
-  const attested = need<unknown[]>(input, 'attestedDigests');
-  if (!Array.isArray(attested)) throw new UsageError('"attestedDigests" must be a list');
-  const vouched = attested.map((value) => digestField(value, 'attestedDigests'));
+  const attested = need<unknown[]>(input, 'attestedImages');
+  if (!Array.isArray(attested)) throw new UsageError('"attestedImages" must be a list');
+  const vouched = attested.map((value) => attestedImage(value));
 
   if (localImageId !== null) {
     const ok = localImageId === digest || localImageId === registryConfig;
@@ -672,7 +674,9 @@ function checkImageProvenance(input: Json): Outcome {
       },
     };
   }
-  const ok = vouched.includes(digest);
+  // The pair, not the digest alone: a tag for a new asset hash can point at an older attested
+  // image, and that image is not what this candidate's template refers to.
+  const ok = vouched.some((image) => image.assetHash === assetHash && image.digest === digest);
   return {
     ok,
     result: {
@@ -684,6 +688,24 @@ function checkImageProvenance(input: Json): Outcome {
               'The image tag existed before this run and no release or running runtime vouches for it.',
           }),
     },
+  };
+}
+
+function hashField(value: unknown, name: string): string {
+  if (typeof value !== 'string' || !ASSET_HASH.test(value)) {
+    throw new UsageError(`"${name}" must be a hex asset hash`);
+  }
+  return value;
+}
+
+function attestedImage(value: unknown): { assetHash: string; digest: string } {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new UsageError('"attestedImages" must hold objects with an assetHash and a digest');
+  }
+  const entry = value as Json;
+  return {
+    assetHash: hashField(entry.assetHash, 'attestedImages.assetHash'),
+    digest: digestField(entry.digest, 'attestedImages.digest'),
   };
 }
 

@@ -470,6 +470,8 @@ export class DeliveryStack extends cdk.Stack {
         StringEquals: {
           [`${OIDC_HOST}:aud`]: 'sts.amazonaws.com',
           [`${OIDC_HOST}:sub`]: `repo:${GITHUB_REPOSITORY}:environment:${environment}`,
+          // The environment subject omits the branch. Both release triggers run from main.
+          [`${OIDC_HOST}:ref`]: 'refs/heads/main',
         },
       }),
       permissionsBoundary: boundary,

@@ -37,6 +37,7 @@ export function checkFreshness(input: FreshnessInput): Freshness {
 
   const stale = [
     ...baselineDifferences(input.baseline, input.currentBaseline),
+    ...incompleteStacks(input.currentBaseline),
     ...input.missingChangeSets.map((stack) => `${stack}: change set no longer exists`),
   ];
   return stale.length > 0 ? { fresh: false, reason: 'stale', details: stale } : { fresh: true };
@@ -44,6 +45,13 @@ export function checkFreshness(input: FreshnessInput): Freshness {
 
 function superseded(detail: string): Freshness {
   return { fresh: false, reason: 'superseded', details: [detail] };
+}
+
+/** A stack that is still changing can match its own prepared status and still be unsafe to release onto. */
+function incompleteStacks(now: ReleaseRecord['baseline']): string[] {
+  return (['MaxHeight-Agent', 'MaxHeight-Frontend'] as const)
+    .filter((stack) => !now.stackStatus[stack].endsWith('_COMPLETE'))
+    .map((stack) => `${stack}: stack is ${now.stackStatus[stack]}, not complete`);
 }
 
 function baselineDifferences(

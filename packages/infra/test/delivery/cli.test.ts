@@ -1333,7 +1333,19 @@ describe('delivery CLI: check-image-provenance', () => {
   const digest = `sha256:${'a'.repeat(64)}`;
   const config = `sha256:${'b'.repeat(64)}`;
   const other = `sha256:${'c'.repeat(64)}`;
-  const base = { digest, registryConfigDigest: config, localImageId: null, attestedDigests: [] };
+  const hash = '1'.repeat(64);
+  const otherHash = '2'.repeat(64);
+  const attested = (assetHash: string, attestedDigest: string) => ({
+    assetHash,
+    digest: attestedDigest,
+  });
+  const base = {
+    assetHash: hash,
+    digest,
+    registryConfigDigest: config,
+    localImageId: null,
+    attestedImages: [],
+  };
 
   test.each([
     ['the registry config digest (classic image store)', config],
@@ -1345,20 +1357,40 @@ describe('delivery CLI: check-image-provenance', () => {
   });
 
   test('a fresh push whose registry image is not the local one exits 1, whatever is attested', () => {
-    const h = harness({ 'in.json': { ...base, localImageId: other, attestedDigests: [digest] } });
+    const h = harness({
+      'in.json': { ...base, localImageId: other, attestedImages: [attested(hash, digest)] },
+    });
 
     expect(h.run('check-image-provenance', '--input', 'in.json')).toBe(1);
     expect(h.out().message).toBe('The image in the repository is not the one this run built.');
   });
 
-  test('a reused image that a release attested exits 0', () => {
-    const h = harness({ 'in.json': { ...base, attestedDigests: [other, digest] } });
+  test('a reused image that a release attested for this asset hash exits 0', () => {
+    const h = harness({
+      'in.json': {
+        ...base,
+        attestedImages: [attested(otherHash, other), attested(hash, digest)],
+      },
+    });
 
     expect(h.run('check-image-provenance', '--input', 'in.json')).toBe(0);
   });
 
+  // PR #125 review: a tag pre-created for a new asset hash pointing at an older attested
+  // digest must not pass, or the release would verify an image this candidate never built.
+  test('a reused digest attested only for a different asset hash exits 1', () => {
+    const h = harness({
+      'in.json': { ...base, attestedImages: [attested(otherHash, digest)] },
+    });
+
+    expect(h.run('check-image-provenance', '--input', 'in.json')).toBe(1);
+    expect(h.out().message).toBe(
+      'The image tag existed before this run and no release or running runtime vouches for it.',
+    );
+  });
+
   test('a reused image that no release attests exits 1', () => {
-    const h = harness({ 'in.json': { ...base, attestedDigests: [other] } });
+    const h = harness({ 'in.json': { ...base, attestedImages: [attested(hash, other)] } });
 
     expect(h.run('check-image-provenance', '--input', 'in.json')).toBe(1);
     expect(h.out().message).toBe(
@@ -1367,7 +1399,7 @@ describe('delivery CLI: check-image-provenance', () => {
   });
 
   test('an empty local image ID means the image was not built here', () => {
-    const h = harness({ 'in.json': { ...base, localImageId: '', attestedDigests: [] } });
+    const h = harness({ 'in.json': { ...base, localImageId: '', attestedImages: [] } });
 
     expect(h.run('check-image-provenance', '--input', 'in.json')).toBe(1);
   });
@@ -1375,8 +1407,10 @@ describe('delivery CLI: check-image-provenance', () => {
   test.each([
     ['a digest that is not a sha256', { digest: 'nope' }],
     ['a local image ID that is not a sha256', { localImageId: 'latest' }],
-    ['an attested list holding a non-digest', { attestedDigests: ['nope'] }],
-    ['an attested value that is not a list', { attestedDigests: digest }],
+    ['an asset hash that is not hex', { assetHash: 'latest' }],
+    ['an attested entry holding a non-digest', { attestedImages: [attested(hash, 'nope')] }],
+    ['an attested entry without an asset hash', { attestedImages: [{ digest }] }],
+    ['an attested value that is not a list', { attestedImages: digest }],
     ['a registry config digest that is not a sha256', { registryConfigDigest: 'x' }],
   ])('exits 2 for %s, never treating it as a match', (_name, change) => {
     const h = harness({ 'in.json': { ...base, localImageId: config, ...change } });

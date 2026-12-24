@@ -197,6 +197,36 @@ describe('verify check 3: security headers and the HTTPS redirect', () => {
       'referrer-policy is not a strict value',
     ],
     [
+      'a wildcard source in any directive',
+      'content-security-policy',
+      "default-src 'self'; img-src *",
+      'content-security-policy allows a wildcard source',
+    ],
+    [
+      'a script wildcard that overrides default-src',
+      'content-security-policy',
+      "default-src 'self'; script-src * 'unsafe-inline'",
+      'content-security-policy allows a wildcard source',
+    ],
+    [
+      'unsafe inline scripts',
+      'content-security-policy',
+      "default-src 'self'; script-src 'self' 'unsafe-inline'",
+      'content-security-policy allows unsafe script sources',
+    ],
+    [
+      'unsafe eval in scripts',
+      'content-security-policy',
+      "default-src 'self'; script-src 'self' 'unsafe-eval'",
+      'content-security-policy allows unsafe script sources',
+    ],
+    [
+      'a script host beyond self',
+      'content-security-policy',
+      "default-src 'self'; script-src 'self' https://cdn.example.invalid",
+      "content-security-policy does not limit scripts to 'self'",
+    ],
+    [
       'a zero HSTS age',
       'strict-transport-security',
       'max-age=0',
@@ -225,6 +255,25 @@ describe('verify check 3: security headers and the HTTPS redirect', () => {
     expect(checkSecurity({ headers: { ...headers, [header]: value }, redirect }).result).toBe(
       'pass',
     );
+  });
+
+  test('passes the policy the frontend stack sets', () => {
+    const stackPolicy = [
+      "default-src 'self'",
+      "script-src 'self'",
+      "style-src 'self' 'unsafe-inline'",
+      "connect-src 'self' https://auth.example.invalid",
+      "media-src 'self' blob:",
+      "img-src 'self' data:",
+      "form-action 'self'",
+      "base-uri 'self'",
+      "frame-ancestors 'none'",
+    ].join('; ');
+
+    expect(
+      checkSecurity({ headers: { ...headers, 'content-security-policy': stackPolicy }, redirect })
+        .result,
+    ).toBe('pass');
   });
 
   test.each([

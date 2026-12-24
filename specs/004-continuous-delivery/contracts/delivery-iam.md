@@ -15,7 +15,7 @@
 | `prepare` | `repo:quattro004/Agent004:environment:production-prepare`          | `prepare` (forward and rollback), `record-human-check` |
 | `release` | `repo:quattro004/Agent004:environment:production`                  | `release` (including its verification steps)    |
 
-Both roles also require `aud` = `sts.amazonaws.com`. Each has a maximum session of 1 hour and a permissions boundary that denies all of `iam:*` except `iam:PassRole`, plus `organizations:*`, `account:*` and `sts:AssumeRole`. The boundary is not a substitute for the policies below; it backs them up.
+Both roles also require `aud` = `sts.amazonaws.com` and `ref` = `refs/heads/main`. The environment subject does not carry the branch, so the `ref` condition is what stops a job on another branch from assuming a role if an environment's branch policy is loosened. Each has a maximum session of 1 hour and a permissions boundary that denies all of `iam:*` except `iam:PassRole`, plus `organizations:*`, `account:*` and `sts:AssumeRole`. The boundary is not a substitute for the policies below; it backs them up.
 
 ## `prepare` permissions
 
@@ -87,7 +87,7 @@ Trusted by `cloudformation.amazonaws.com` with `aws:SourceAccount` = this accoun
 
 ## Required properties (stack tests)
 
-1. Each role's trust names exactly one environment subject, the `aud` condition, and no wildcard in `sub`.
+1. Each role's trust names exactly one environment subject, the `aud` condition, the `ref` condition for `refs/heads/main`, and no wildcard in `sub`.
 2. No policy in the stack grants `iam:` actions other than `iam:PassRole`, and every `PassRole` names explicit role ARNs (the two CDK-generated runtime ARNs are the accepted pattern exception above, pinned exactly by a test; no `PassRole` resource is a bare `*`).
 3. No statement grants `sts:AssumeRole` on any `cdk-*` bootstrap role, and no role can pass the bootstrap `cfn-exec-role`.
 4. `CreateChangeSet` always carries the `cloudformation:RoleArn` condition, and `ExecuteChangeSet` always carries the `ChangeSetName` condition (the `md-release-*` name pattern, plus its change-set ARN form for `release`).

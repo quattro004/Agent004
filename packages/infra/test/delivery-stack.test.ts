@@ -431,6 +431,9 @@ describe('MaxHeight-Delivery: identity and release store', () => {
       StringEquals: {
         [`${OIDC_HOST}:aud`]: 'sts.amazonaws.com',
         [`${OIDC_HOST}:sub`]: `repo:${REPOSITORY}:environment:${environment}`,
+        // The environment subject does not carry the branch. Pinning the ref here makes AWS refuse
+        // a job from any other branch even if the environment's branch policy is loosened.
+        [`${OIDC_HOST}:ref`]: 'refs/heads/main',
       },
     });
   });
