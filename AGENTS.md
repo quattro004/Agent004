@@ -128,6 +128,8 @@ Package-level commands:
 - **Only a run that can prepare joins the `max-height-production` concurrency group**; every other run takes `release-ignored-<run_id>`, so a skipped run cannot replace the one pending candidate. Keep the group expression equal to the `gate` job's `if:`.
 - **The site marker (`release.json`) is a content hash, not the commit SHA.** A SHA would change the site asset hash on every commit and defeat no-op classification.
 - **`aws ecr batch-delete-image` exits 0 and returns HTTP 200 with a `failures` list**; read the list (`ImageNotFound` is success).
+- **An image tag that existed before the run is not proof of its content.** cdk skips the build and the push when `md-release-<hash>` exists, so `prepare` runs `check-image-provenance` before it records a digest: an image this run built must match the registry, and a reused one must equal the known-good record's or the running image's digest. Do not remove it, and do not rely on `release` comparing the live image to the recorded digest alone; that is circular.
+- **A header check reads values, not names** (`checkSecurity`), and `s3api get-object --version-id` needs `s3:GetObjectVersion`, which only `prepare` holds, on `md-release/*`.
 - `deployment: false` on the `prepare` and `release` environment jobs is **unverified** until the pilot: the OIDC `sub` claim and the approvals API are still to be observed (`specs/004-continuous-delivery/tasks.md` T063). Do not treat it as proven.
 - The stories and the review that found these are on the wiki's `Component-Release-Workflow` (draft until the pilot).
 - **`release.yml` does nothing unless the repository variable `RELEASE_ENABLED` is `'true'`**; the gate `if:` and the concurrency group both test it (C39).
