@@ -144,7 +144,7 @@ describe('AgentStack (AgentCore Runtime, T024)', () => {
     expect(vars).toMatchObject({
       AWS_REGION: 'us-west-2',
       MODEL_ID: PROFILE_ID,
-      MAX_OUTPUT_TOKENS: '250',
+      MAX_OUTPUT_TOKENS: '400',
       MEMORY_ID: 'MaxHeightMemory-abc',
       MEMORY_TOP_K: '10',
       POLLY_VOICE_ID: 'Matthew',

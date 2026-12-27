@@ -25,7 +25,7 @@ reservation remain T166/T167.
 | --- | --- | --- |
 | `AWS_REGION` | `us-west-2`. If the platform already sets it, the startup check asserts the value instead of setting it. | FR-031; `bin/app.ts` pins it |
 | `MODEL_ID` | The route adopted under Q2: `us.anthropic.claude-haiku-5-5`, the Haiku 5.5 US inference profile (builder decision 2026-11-26). Live invocation and T174 verification remain required | Research Q0 and Q2; S0; T102 |
-| `MAX_OUTPUT_TOKENS` | `250` | `index.ts:97` (kept, Q2) |
+| `MAX_OUTPUT_TOKENS` | `400` (raised from 250, 2026-12-27: Haiku 5.5's adaptive thinking counts against it, so 250 ended in MaxTokensError). Thinking is requested at `effort: low` through `additionalRequestFields` in `packages/agent/src/index.ts` | `index.ts:97` (kept, Q2) |
 | `CONTROL_TABLE_NAME` | Table name from the Data stack | [data-model.md](../data-model.md) |
 | `MEMORY_ID` | `CfnMemory` ID from the Data stack | [memory-api.md](./memory-api.md) |
 | `MEMORY_TOP_K` | `10` | `memory/memoryAdapter.ts` (existing) |

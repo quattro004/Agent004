@@ -67,6 +67,7 @@ describe('createMaxHeightAgent', () => {
     expect(BedrockModel).toHaveBeenCalledWith({
       modelId: 'test-model-id',
       maxTokens: 123,
+      additionalRequestFields: { thinking: { type: 'adaptive' }, output_config: { effort: 'low' } },
     });
   });
 

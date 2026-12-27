@@ -287,6 +287,9 @@ export function createMaxHeightAgent(options?: { displayAlias?: string; config?:
   const model = new BedrockModel({
     modelId: config.modelId,
     maxTokens: config.maxOutputTokens,
+    // Haiku 5.5 thinks by default, and thinking counts against maxTokens. Low effort keeps
+    // the reasoning short so the reply fits the cap (PR #125 follow-up, MaxTokensError).
+    additionalRequestFields: { thinking: { type: 'adaptive' }, output_config: { effort: 'low' } },
   });
 
   const agent = new Agent({

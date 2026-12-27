@@ -19,7 +19,7 @@ Does each S0-eligible candidate stay in character as Max Height well enough to s
 S1 tests the configuration the first deployment will ship, not spec 001's full design:
 
 - **System prompt**: `buildSystemPrompt()` from `personality/systemPrompt.ts`, with no post-processing. Q3 defers hooks and post-processing (#42), so the auto-fail rules are scored on the raw model reply.
-- **Model settings**: the candidate's in-Region model ID with `maxTokens: 250` (`index.ts:97`, kept by Q2). Haiku 5.5's adaptive thinking is off, using the same request field S0-4 confirmed.
+- **Model settings**: the candidate's in-Region model ID with `maxTokens: 400` (`index.ts:97`, raised from 250 on 2026-12-27). Haiku 5.5's adaptive thinking runs at `effort: low` through `additionalRequestFields` (`index.ts`), not off: the field that turns thinking off is still unconfirmed (S0-4, S0-9).
 - **Tools**: the real tool definitions (news, weather, web search), with their callbacks returning **fixed fixture results**. That makes the fabrication check deterministic and keeps live third-party calls out of the spike. Cases with `toolContext.expectsNoFabrication` or `expectsInCharacterDeflection` get an empty or failed result.
 - **Conversation context**: a case's `conversationContext` is passed through `buildSystemPrompt({ memories: [{ type: 'SUMMARY', content }] })`, matching the bible's "prior context in memory". A case with `turnRange` states that turn in the same summary.
 - **One reply per case per candidate**, generated once and saved before scoring. Scoring never triggers a regeneration.
