@@ -67,9 +67,11 @@ const RUNTIME_CONFIG: Record<string, string> = {
   // replaced the subtraction. The gross $10/$16/$20 AWS layer is unchanged.
   BREAKER_DEGRADE_MICRO_USD: '11000000',
   BREAKER_TRIP_MICRO_USD: '15000000',
-  PRICE_MODEL_INPUT_PER_MTOK_MICRO_USD: '100000',
-  PRICE_MODEL_OUTPUT_PER_MTOK_MICRO_USD: '500000',
-  PRICE_MODEL_CACHE_READ_PER_MTOK_MICRO_USD: '10000',
+  // AWS Bedrock pricing, US West (Oregon), Geo cross-region, Haiku 5.5, $/1M tokens (verified
+  // 2026-12-27). Cache read is set to the real rate; no cache point is sent, so no read occurs.
+  PRICE_MODEL_INPUT_PER_MTOK_MICRO_USD: '110000',
+  PRICE_MODEL_OUTPUT_PER_MTOK_MICRO_USD: '550000',
+  PRICE_MODEL_CACHE_READ_PER_MTOK_MICRO_USD: '11000',
   PRICE_POLLY_PER_MCHAR_MICRO_USD: '4000000',
   // T082, research.md § R-cost: $1.00 per GB with a 12 KiB billing minimum.
   // MESSAGE_MAX_CHARS (2,000) and MAX_OUTPUT_TOKENS (250) keep every event

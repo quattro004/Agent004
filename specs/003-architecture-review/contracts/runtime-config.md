@@ -53,7 +53,7 @@ reservation remain T166/T167.
 | `BREAKER_TRIP_MICRO_USD` | `15000000`. Same layer: refuse new spend-bearing work at $15 | Research Q6; constitution P2 |
 | `PRICE_MODEL_INPUT_PER_MTOK_MICRO_USD` | **Derived** from the adopted model's human-read price | R-cost |
 | `PRICE_MODEL_OUTPUT_PER_MTOK_MICRO_USD` | Same | R-cost |
-| `PRICE_MODEL_CACHE_READ_PER_MTOK_MICRO_USD` | Same; `0` while caching is off (S2) | R-cost; #49 |
+| `PRICE_MODEL_CACHE_READ_PER_MTOK_MICRO_USD` | `11000` ($0.011, the Haiku 5.5 Geo rate in us-west-2, verified 2026-12-27). Caching is supported by the model but no cache point is sent, so no read is billed today; a non-zero rate means a read, if one ever occurred, is never under-counted | R-cost; #49 |
 | `PRICE_POLLY_PER_MCHAR_MICRO_USD` | **Derived** from the Polly Standard price, $4 per 1M → 4,000,000 (amendment A6, 2026-11-13; spec 001 R0 had Neural's $16) | R-cost |
 | `PRICE_MEMORY_EVENT_MICRO_USD` | `13`. **Derived**: $1.00 per GB at the 12 KiB billing minimum (11.44 µUSD read as GiB, 12.29 µUSD read as a decimal GB; the larger is rounded up so the tally cannot undercount). `MESSAGE_MAX_CHARS` and `MAX_OUTPUT_TOKENS` keep every event under the minimum, so the 64 KB maximum is unreachable | R-cost (verified 2026-10-11) |
 | `PRICE_MEMORY_RETRIEVAL_MICRO_USD` | **Derived**: $0.50 per 1,000 → 500 | R-cost (verified) |
