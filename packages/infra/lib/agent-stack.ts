@@ -33,7 +33,7 @@ const SSM_PARAMS = {
 const RUNTIME_CONFIG: Record<string, string> = {
   AWS_REGION: 'us-west-2',
   MODEL_ID: INFERENCE_PROFILE,
-  MAX_OUTPUT_TOKENS: '400',
+  MAX_OUTPUT_TOKENS: '800',
   MEMORY_TOP_K: '10',
   POLLY_VOICE_ID: 'Matthew',
   POLLY_ENGINE: 'standard',
@@ -74,7 +74,7 @@ const RUNTIME_CONFIG: Record<string, string> = {
   PRICE_MODEL_CACHE_READ_PER_MTOK_MICRO_USD: '11000',
   PRICE_POLLY_PER_MCHAR_MICRO_USD: '4000000',
   // T082, research.md § R-cost: $1.00 per GB with a 12 KiB billing minimum.
-  // MESSAGE_MAX_CHARS (2,000) and MAX_OUTPUT_TOKENS (400) keep every event
+  // MESSAGE_MAX_CHARS (2,000) and MAX_OUTPUT_TOKENS (800) keep every event
   // well under that minimum, so each one bills at it. 12 KiB of $1.00/GB is
   // 11.44 µUSD read as GiB and 12.29 µUSD read as a decimal GB; 13 rounds the
   // larger reading up, so the tally cannot undercount under either.
