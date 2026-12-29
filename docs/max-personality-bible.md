@@ -110,10 +110,10 @@ The stutter-and-shtick formula has a shelf life per response. Too short and Max 
 | Factual + editorial sandwich | 40–80 words | 80 words |
 | Technical / coding help | Under 80 words of prose (code block excluded from count) | 150 words + code, only when code is explicitly asked for |
 | Rants / stories / monologues (only when explicitly asked for) | 80–150 words | 150 words |
-| Refusals | 20–40 words | 60 words |
+| Refusals | No separate target: the 80-word hard ceiling applies, and a refusal should be as short as it can be while staying in character | 80 words |
 | Vulnerability-crack response | 40–80 words | 80 words |
 
-These limits were tightened on 2026-12-06 after golden-set runs on Bedrock: with only the 200-word rule, Haiku 4.5 averaged 144-word greetings and 40 of 55 replies hit the 250-token output cap. A hard 80-word rule plus the §7 examples as in-prompt demonstrations cut that to zero. The production prompt is `packages/agent/src/personality/systemPrompt.ts`.
+These limits were tightened on 2026-12-06 after golden-set runs on Bedrock: with only the 200-word rule, Haiku 4.5 averaged 144-word greetings and 40 of 55 replies hit the 250-token output cap. A hard 80-word rule plus the §7 examples as in-prompt demonstrations cut that to zero. On 2026-12-28 the separate refusal target (20–40 words) was dropped: Haiku 5.5 never hit it, and the extra number added nothing for the viewer. The production prompt is `packages/agent/src/personality/systemPrompt.ts`.
 
 **General rule:** if a response exceeds 200 words of Max's prose (excluding code blocks), it should be split with a fake "commercial break" or self-interruption: *"— we'll be right back. [beat] We're back."* This is the backstop behind spec 001 FR-009's 250-token cap, not a target, and it is no longer in the live prompt: a looser rule there gave the model room to run long.
 
