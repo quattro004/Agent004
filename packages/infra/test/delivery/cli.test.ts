@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runCli, type CliIo } from '../../lib/delivery/cli.js';
 import type { ChangeSet } from '../../lib/delivery/classify.js';
-import { validateRecord } from '../../lib/delivery/record.js';
+import { validateRecord, type KnownGood, type ReleaseRecord } from '../../lib/delivery/record.js';
 import { buildRecord } from './build-record.js';
 
 const fixtureDir = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
@@ -13,6 +13,26 @@ const fixture = (name: string) =>
 const owner = 'quattro004';
 const accountId = '123456789012';
 const digest = (n: number) => `sha256:${n.toString(16).padStart(64, '0')}`;
+
+/**
+ * The fields the tests read from a command's JSON output. A command returns only some of
+ * them; the tests that read an absent field assert it is absent with `toBeUndefined`.
+ */
+interface CliOutput {
+  ok: boolean;
+  message: string;
+  markdown: string;
+  url: string;
+  digests: string[];
+  runs: { releaseId: string; runId: string }[];
+  plan: { stack: string; changeSetId: string }[];
+  record: ReleaseRecord;
+  latestCandidate: { releaseId: string } | null;
+  knownGood: KnownGood;
+  refused: { reason: string; details: string[] };
+  verification: { result: 'pass' | 'fail'; checks: { name: string; result: 'pass' | 'fail' }[] };
+  mismatches: Record<string, string[]>;
+}
 
 /** An in-memory stand-in for the file system and the two output streams. */
 function harness(files: Record<string, unknown>) {
@@ -37,7 +57,7 @@ function harness(files: Record<string, unknown>) {
   };
   return {
     run: (...argv: string[]) => runCli(argv, io),
-    out: () => JSON.parse(stdout || 'null') as Record<string, any>,
+    out: () => JSON.parse(stdout || 'null') as CliOutput,
     stdout: () => stdout,
     stderr: () => stderr,
     written,
@@ -223,7 +243,7 @@ describe('delivery CLI: prepare', () => {
 
       h.run('prepare', '--input', 'in.json');
 
-      expect(h.out().record.refusal.reason).toBe('infrastructure');
+      expect(h.out().record.refusal?.reason).toBe('infrastructure');
     });
 
     test('rejects a malformed known-good hash map instead of trusting the baseline', () => {
@@ -248,7 +268,7 @@ describe('delivery CLI: prepare', () => {
       // A refusal is a normal outcome of prepare, not a red build (release-workflow.md).
       expect(h.run('prepare', '--input', 'in.json')).toBe(0);
       expect(h.out().record.state).toBe('refused');
-      expect(h.out().record.refusal.reason).toBe(reason);
+      expect(h.out().record.refusal?.reason).toBe(reason);
       expect(h.out().latestCandidate).toBeNull();
       expect(validateRecord(h.out().record)).toEqual([]);
     },
@@ -268,7 +288,7 @@ describe('delivery CLI: prepare', () => {
 
     h.run('prepare', '--input', 'in.json');
 
-    expect(h.out().record.refusal.reason).toBe('infrastructure');
+    expect(h.out().record.refusal?.reason).toBe('infrastructure');
   });
 
   // PR #125 review, finding 1: the workflow used to build the list inside `$(...)`, where a
@@ -300,7 +320,7 @@ describe('delivery CLI: prepare', () => {
 
       expect(h.run('prepare', '--input', 'in.json')).toBe(0);
       // The newline inside a persona-directory name is an unreadable path, so it fails closed.
-      expect(h.out().record.refusal.reason).toBe('infrastructure');
+      expect(h.out().record.refusal?.reason).toBe('infrastructure');
     });
 
     test('other paths leave a routine candidate routine', () => {

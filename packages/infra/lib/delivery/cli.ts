@@ -48,7 +48,7 @@ export interface CliIo {
 /** Bad usage or bad input: the caller's mistake, not a release decision. */
 class UsageError extends Error {}
 
-type Json = Record<string, any>;
+type Json = Record<string, unknown>;
 
 const COMMANDS = [
   'prepare',
@@ -72,7 +72,7 @@ type Command = (typeof COMMANDS)[number];
 
 /** What a command returns: the JSON to print, and whether it ended in a refusal or failed check. */
 interface Outcome {
-  result: Json;
+  result: object;
   ok: boolean;
 }
 
@@ -135,6 +135,13 @@ function need<T>(input: Json, field: string): T {
     throw new UsageError(`The input needs "${field}"`);
   }
   return input[field] as T;
+}
+
+function optionalString(input: Json, field: string): string | null {
+  const value = input[field];
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string') throw new UsageError(`The input "${field}" must be a string`);
+  return value;
 }
 
 function needRecord(input: Json, field = 'record'): ReleaseRecord {
@@ -340,7 +347,7 @@ function checkRelease(input: Json): Outcome {
     commit: record.commit,
     baseline: record.baseline,
     latestCandidate,
-    mainHead: input.mainHead ?? null,
+    mainHead: optionalString(input, 'mainHead'),
     currentBaseline: need<ReleaseRecord['baseline']>(input, 'currentBaseline'),
     missingChangeSets: need<string[]>(input, 'missingChangeSets'),
   });
@@ -510,7 +517,7 @@ function summary(input: Json): Outcome {
 }
 
 function verify(input: Json): Outcome {
-  const security = need<Json>(input, 'security');
+  const security = need<Parameters<typeof checkSecurity>[0]>(input, 'security');
   const results = [
     checkRuntime(need(input, 'runtime'), need(input, 'releasedDigest')),
     checkEntryDocuments(need(input, 'pages'), need(input, 'entryAssets')),
