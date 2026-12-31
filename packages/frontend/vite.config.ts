@@ -1,6 +1,6 @@
 import { defineConfig, loadEnv, type PluginOption } from 'vite';
 import react from '@vitejs/plugin-react';
-import { assertBuildConfig, BUILD_MARKER_FILE, buildMarker } from './src/config/buildConfig';
+import { assertBuildConfig, BUILD_MARKER_FILE, buildMarker } from './src/config/buildConfig.ts';
 
 /**
  * Fails a production build whose VITE_* configuration is incomplete, so a
