@@ -1,11 +1,5 @@
 import { createServer, IncomingMessage, Server, ServerResponse } from 'node:http';
-import {
-  Agent,
-  Message,
-  SlidingWindowConversationManager,
-  TextBlock,
-  type AgentStreamEvent,
-} from '@strands-agents/sdk';
+import { Agent, Message, TextBlock, type AgentStreamEvent } from '@strands-agents/sdk';
 import { BedrockModel } from '@strands-agents/sdk/models/bedrock';
 import { tool } from '@strands-agents/sdk';
 import { PollyClient } from '@aws-sdk/client-polly';
@@ -294,10 +288,7 @@ export function createMaxHeightAgent(options?: { displayAlias?: string; config?:
     tools: [newsTool, weatherTool, webSearchTool],
     systemPrompt,
     printer: false,
-    // The SDK's current default is also a 40-message sliding window, so an
-    // omitted option looks identical today — and would change silently if the
-    // SDK's default ever moved. N2 chose 40; passing it makes it ours.
-    conversationManager: new SlidingWindowConversationManager({ windowSize: 40 }),
+    contextManager: 'auto',
   });
 
   // `limits` bounds model calls and tokens, but the SDK has no tool-execution

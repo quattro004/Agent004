@@ -121,24 +121,17 @@ describe('AgentRegistry', () => {
   });
 });
 
-describe('createMaxHeightAgent conversation window (N2)', () => {
-  it('pins the sliding window to 40 messages rather than inheriting the SDK default', async () => {
+describe('createMaxHeightAgent context management', () => {
+  it('uses the SDK auto context manager instead of a fixed message window', async () => {
     const { SlidingWindowConversationManager } = await import('@strands-agents/sdk');
     const { __test } = await import('../../src/index.js');
 
     const agent = __test.createMaxHeightAgent({ config: testRuntimeConfig() }) as unknown as {
+      contextManager?: unknown;
       _conversationManager?: unknown;
     };
 
-    // The SDK currently defaults to a 40-message sliding window, so an
-    // implicit default looks identical until the SDK changes it. Passing it
-    // explicitly is what makes the 40 ours.
-    // The SDK keeps it on a private field; there is no public accessor.
-    const manager = agent._conversationManager as
-      | (InstanceType<typeof SlidingWindowConversationManager> & { _windowSize?: number })
-      | undefined;
-
-    expect(manager).toBeInstanceOf(SlidingWindowConversationManager);
-    expect(manager!['_windowSize']).toBe(40);
+    expect(agent.contextManager).toBeDefined();
+    expect(agent._conversationManager).not.toBeInstanceOf(SlidingWindowConversationManager);
   });
 });
