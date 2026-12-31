@@ -33,7 +33,7 @@ function synth(alertEmail?: string): Fixtures {
     assumedBy: new iam.ServicePrincipal('bedrock-agentcore.amazonaws.com'),
   });
   const prunerFunction = new lambda.Function(upstream, 'Pruner', {
-    runtime: lambda.Runtime.NODEJS_22_X,
+    runtime: lambda.Runtime.NODEJS_24_X,
     handler: 'index.handler',
     code: lambda.Code.fromInline('exports.handler = async () => {};'),
   });

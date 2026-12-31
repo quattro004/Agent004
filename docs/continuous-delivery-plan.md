@@ -1,6 +1,6 @@
 # Max Height: continuous delivery implementation plan
 
-**Status:** Draft for review. Research and planning only; nothing has been deployed or configured.
+**Status:** Draft for review. Research and planning only; nothing has been deployed or configured. Superseded as the decision record by [`specs/004-continuous-delivery/spec.md`](../specs/004-continuous-delivery/spec.md): the AWS environment this plan calls "beta" is the only account and is production, so automatic deployment on merge is re-decided there.
 
 **Evidence checked:** 2026-12-12, against checkout `878464a3cd3d4a391895804a98c0f95f4481135b`, the refreshed wiki, GitHub repository settings, the installed CDK CLI, and the primary sources below.
 

@@ -1,0 +1,19 @@
+{
+  "_provisional": "Hand-written from the documented DescribeChangeSet shape. T048 replaces it with a captured, sanitized change set.",
+  "StackName": "MaxHeight-Frontend",
+  "ChangeSetName": "md-release-20261218T101500Z-abc1234",
+  "Status": "CREATE_COMPLETE",
+  "ExecutionStatus": "AVAILABLE",
+  "Changes": [
+    {
+      "Type": "Resource",
+      "ResourceChange": {
+        "Action": "Add",
+        "LogicalResourceId": "ExtraBucket",
+        "ResourceType": "AWS::S3::Bucket",
+        "Scope": [],
+        "Details": []
+      }
+    }
+  ]
+}

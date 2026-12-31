@@ -20,13 +20,15 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc .pnpmfile.cjs ./
 COPY packages/agent/package.json packages/agent/
 
 FROM base AS build
-RUN pnpm install --frozen-lockfile --filter @max-height/agent
+# --no-runtime: the root devEngines pin would otherwise download a Node runtime the
+# image already provides (node:24-alpine), which only slows the build.
+RUN pnpm install --frozen-lockfile --no-runtime --filter @max-height/agent
 COPY packages/agent/tsconfig.json packages/agent/
 COPY packages/agent/src packages/agent/src
 RUN pnpm --filter @max-height/agent run build
 
 FROM base AS prod-deps
-RUN pnpm install --frozen-lockfile --prod --filter @max-height/agent
+RUN pnpm install --frozen-lockfile --no-runtime --prod --filter @max-height/agent
 
 FROM node:24-alpine
 

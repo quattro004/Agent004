@@ -144,7 +144,7 @@ describe('AgentStack (AgentCore Runtime, T024)', () => {
     expect(vars).toMatchObject({
       AWS_REGION: 'us-west-2',
       MODEL_ID: PROFILE_ID,
-      MAX_OUTPUT_TOKENS: '250',
+      MAX_OUTPUT_TOKENS: '800',
       MEMORY_ID: 'MaxHeightMemory-abc',
       MEMORY_TOP_K: '10',
       POLLY_VOICE_ID: 'Matthew',
@@ -168,9 +168,10 @@ describe('AgentStack (AgentCore Runtime, T024)', () => {
       TURN_MAX_BILLED_TOKENS: '64000',
       TURN_DEADLINE_MS: '60000',
       GLOBAL_MAX_ACTIVE_REQUESTS: '2',
-      PRICE_MODEL_INPUT_PER_MTOK_MICRO_USD: '100000',
-      PRICE_MODEL_OUTPUT_PER_MTOK_MICRO_USD: '500000',
-      PRICE_MODEL_CACHE_READ_PER_MTOK_MICRO_USD: '10000',
+      // AWS Bedrock pricing, US West (Oregon), Geo cross-region, Haiku 5.5 (verified 2026-12-27).
+      PRICE_MODEL_INPUT_PER_MTOK_MICRO_USD: '110000',
+      PRICE_MODEL_OUTPUT_PER_MTOK_MICRO_USD: '550000',
+      PRICE_MODEL_CACHE_READ_PER_MTOK_MICRO_USD: '11000',
       PRICE_POLLY_PER_MCHAR_MICRO_USD: '4000000',
       PRICE_MEMORY_RETRIEVAL_MICRO_USD: '500',
       SSM_PARAM_WEATHER_KEY: '/max-height/weather-api-key',

@@ -25,7 +25,7 @@ reservation remain T166/T167.
 | --- | --- | --- |
 | `AWS_REGION` | `us-west-2`. If the platform already sets it, the startup check asserts the value instead of setting it. | FR-031; `bin/app.ts` pins it |
 | `MODEL_ID` | The route adopted under Q2: `us.anthropic.claude-haiku-5-5`, the Haiku 5.5 US inference profile (builder decision 2026-11-26). Live invocation and T174 verification remain required | Research Q0 and Q2; S0; T102 |
-| `MAX_OUTPUT_TOKENS` | `250` | `index.ts:97` (kept, Q2) |
+| `MAX_OUTPUT_TOKENS` | `800` (raised from 250, then 400 on 2026-12-27 and 800 on 2026-12-28: Haiku 5.5's adaptive thinking counts against it, and one correction case still hit 400 at low effort). Thinking is requested at `effort: low` through `additionalRequestFields` in `packages/agent/src/index.ts` | `index.ts:97` (kept, Q2) |
 | `CONTROL_TABLE_NAME` | Table name from the Data stack | [data-model.md](../data-model.md) |
 | `MEMORY_ID` | `CfnMemory` ID from the Data stack | [memory-api.md](./memory-api.md) |
 | `MEMORY_TOP_K` | `10` | `memory/memoryAdapter.ts` (existing) |
@@ -53,7 +53,7 @@ reservation remain T166/T167.
 | `BREAKER_TRIP_MICRO_USD` | `15000000`. Same layer: refuse new spend-bearing work at $15 | Research Q6; constitution P2 |
 | `PRICE_MODEL_INPUT_PER_MTOK_MICRO_USD` | **Derived** from the adopted model's human-read price | R-cost |
 | `PRICE_MODEL_OUTPUT_PER_MTOK_MICRO_USD` | Same | R-cost |
-| `PRICE_MODEL_CACHE_READ_PER_MTOK_MICRO_USD` | Same; `0` while caching is off (S2) | R-cost; #49 |
+| `PRICE_MODEL_CACHE_READ_PER_MTOK_MICRO_USD` | `11000` ($0.011, the Haiku 5.5 Geo rate in us-west-2, verified 2026-12-27). Caching is supported by the model but no cache point is sent, so no read is billed today; a non-zero rate means a read, if one ever occurred, is never under-counted | R-cost; #49 |
 | `PRICE_POLLY_PER_MCHAR_MICRO_USD` | **Derived** from the Polly Standard price, $4 per 1M → 4,000,000 (amendment A6, 2026-11-13; spec 001 R0 had Neural's $16) | R-cost |
 | `PRICE_MEMORY_EVENT_MICRO_USD` | `13`. **Derived**: $1.00 per GB at the 12 KiB billing minimum (11.44 µUSD read as GiB, 12.29 µUSD read as a decimal GB; the larger is rounded up so the tally cannot undercount). `MESSAGE_MAX_CHARS` and `MAX_OUTPUT_TOKENS` keep every event under the minimum, so the 64 KB maximum is unreachable | R-cost (verified 2026-10-11) |
 | `PRICE_MEMORY_RETRIEVAL_MICRO_USD` | **Derived**: $0.50 per 1,000 → 500 | R-cost (verified) |

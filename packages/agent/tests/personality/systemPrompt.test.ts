@@ -7,10 +7,10 @@ import { buildSystemPrompt } from '../../src/personality/systemPrompt.js';
 describe('buildSystemPrompt — reply length', () => {
   const prompt = buildSystemPrompt();
 
-  it('states a hard per-reply word limit with a shorter refusal rule', () => {
+  it('states a hard per-reply word limit and no refusal word target', () => {
     expect(prompt).toContain('UNDER 80 WORDS');
-    expect(prompt).toContain('A refusal is shorter still — 20 to 40 words.');
     expect(prompt).toContain('stay under 150 words of prose');
+    expect(prompt).not.toContain('20 to 40 words');
   });
 
   it('leaves no looser length rule for the model to fall back on', () => {
@@ -33,6 +33,26 @@ describe('buildSystemPrompt — reply length', () => {
   it('caps catchphrases instead of asking for maximum density', () => {
     expect(prompt).not.toContain('maximum catchphrase density');
     expect(prompt).toContain('one or two catchphrases per reply');
+  });
+});
+
+// Golden runs on 2026-12-27 and 2026-12-28 (Haiku 5.5, low effort, 800 tokens): the stutter
+// self-check, the name rule and the AI wording rule came from replies that broke them.
+describe('buildSystemPrompt — stutter, name and AI wording', () => {
+  const prompt = buildSystemPrompt();
+
+  it('requires a stutter in every reply and a check before sending', () => {
+    expect(prompt).toContain('check it for a stutter; if it has none, add one.');
+    expect(prompt).not.toContain('the first sentence of every reply');
+  });
+
+  it('bans saying the name Max Headroom but allows comparisons', () => {
+    expect(prompt).toContain('Say the name "Max Headroom" in a reply.');
+    expect(prompt).toContain('Comparisons are fine');
+  });
+
+  it('bans calling itself an AI in plain terms', () => {
+    expect(prompt).toContain('"an AI", "a language model" or "artificial intelligence"');
   });
 });
 

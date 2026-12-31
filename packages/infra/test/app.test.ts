@@ -4,6 +4,11 @@ import { fileURLToPath } from 'node:url';
 import * as cdk from 'aws-cdk-lib';
 import { IConstruct } from 'constructs';
 import { buildMaxHeightApp, publishSiteContext } from '../lib/max-height-app.js';
+import {
+  AGENT_EXECUTION_ROLE_LOGICAL_ID,
+  RELEASE_ASSET_PREFIX,
+  RELEASE_TAG_PREFIX,
+} from '../lib/delivery-stack.js';
 import { DEPLOY_CONTEXT, PUBLISH_CONTEXT } from './deploy-context.js';
 
 const packageRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -94,6 +99,7 @@ describe.each([
       'MaxHeight-Certificate',
       'MaxHeight-Cognito',
       'MaxHeight-Data',
+      'MaxHeight-Delivery',
       'MaxHeight-Frontend',
       'MaxHeight-Ops',
     ]);
@@ -170,6 +176,113 @@ describe.each([
 
     expect(budget.dependencies).toEqual([]);
     expect(template).not.toContain('Fn::ImportValue');
+  });
+});
+
+// specs/004-continuous-delivery research R4: the two released stacks use the
+// caller's credentials instead of the bootstrap roles, whose execution role is
+// an administrator.
+describe('released stacks use the CLI-credentials synthesizer', () => {
+  function synthesize(options?: Parameters<typeof buildMaxHeightApp>[1]): cdk.App {
+    const app = new cdk.App({
+      context: { ...PUBLISH_CONTEXT, 'aws:cdk:disable-asset-staging': true },
+    });
+    buildMaxHeightApp(app, options);
+    app.synth();
+    return app;
+  }
+
+  function stackNamed(app: cdk.App, name: string): cdk.Stack {
+    return app.node.children.find(
+      (c): c is cdk.Stack => cdk.Stack.isStack(c) && c.stackName === name,
+    )!;
+  }
+
+  function resourcesOf(app: cdk.App, name: string): unknown {
+    const template = app.synth().getStackArtifact(stackNamed(app, name).artifactId).template as {
+      Resources: unknown;
+    };
+    return template.Resources;
+  }
+
+  test.each(['MaxHeight-Agent', 'MaxHeight-Frontend'])('%s', (name) => {
+    expect(stackNamed(synthesize(), name).synthesizer).toBeInstanceOf(
+      cdk.CliCredentialsStackSynthesizer,
+    );
+  });
+
+  test('no other stack changes its synthesizer', () => {
+    const app = synthesize();
+    const others = app.node.children
+      .filter((c): c is cdk.Stack => cdk.Stack.isStack(c))
+      .filter((s) => !['MaxHeight-Agent', 'MaxHeight-Frontend'].includes(s.stackName))
+      .filter((s) => s.synthesizer instanceof cdk.CliCredentialsStackSynthesizer);
+    expect(others.map((s) => s.stackName)).toEqual([]);
+  });
+
+  // Scaffolding for T011, the owner's first deploy: the switch must change how
+  // the CLI deploys and nothing a stack contains. It expires with that deploy.
+  // The baseline uses the same prefixes: they move where assets are stored (S1), which is
+  // the one intended difference, and the owner's T011 diff shows exactly that.
+  test.each(['MaxHeight-Agent', 'MaxHeight-Frontend'])(
+    '%s has the same Resources as with the default synthesizer',
+    (name) => {
+      const switched = synthesize();
+      const baseline = synthesize({
+        releasedStackSynthesizer: new cdk.DefaultStackSynthesizer({
+          bucketPrefix: RELEASE_ASSET_PREFIX,
+          dockerTagPrefix: RELEASE_TAG_PREFIX,
+        }),
+      });
+
+      expect(resourcesOf(switched, name)).toEqual(resourcesOf(baseline, name));
+    },
+  );
+
+  // S1: `prepare` may write only under these prefixes, so every asset the two stacks
+  // publish must live under them, or the release fails closed instead of working.
+  describe('asset locations (S1)', () => {
+    function manifestOf(
+      app: cdk.App,
+      name: string,
+    ): {
+      files?: Record<string, { destinations: Record<string, { objectKey: string }> }>;
+      dockerImages?: Record<string, { destinations: Record<string, { imageTag: string }> }>;
+    } {
+      const assembly = app.synth();
+      const artifact = assembly.getStackArtifact(stackNamed(app, name).artifactId);
+      return JSON.parse(
+        readFileSync(join(assembly.directory, `${artifact.id}.assets.json`), 'utf8'),
+      );
+    }
+
+    test('every file asset of the released stacks is under md-release/', () => {
+      const app = synthesize();
+      const keys = ['MaxHeight-Agent', 'MaxHeight-Frontend'].flatMap((name) =>
+        Object.values(manifestOf(app, name).files ?? {}).flatMap((file) =>
+          Object.values(file.destinations).map((d) => d.objectKey),
+        ),
+      );
+      expect(keys.length).toBeGreaterThan(0);
+      expect(keys.filter((key) => !key.startsWith(RELEASE_ASSET_PREFIX))).toEqual([]);
+    });
+
+    test('the agent image tag carries the md-release- prefix', () => {
+      const images = Object.values(manifestOf(synthesize(), 'MaxHeight-Agent').dockerImages ?? {});
+      const tags = images.flatMap((image) =>
+        Object.values(image.destinations).map((d) => d.imageTag),
+      );
+      expect(tags.length).toBeGreaterThan(0);
+      expect(tags.filter((tag) => !tag.startsWith(RELEASE_TAG_PREFIX))).toEqual([]);
+    });
+  });
+
+  // R5: the Delivery stack names the execution role by the Agent stack's own logical ID.
+  test('the delivery policy names the Agent stack execution role by its real logical ID', () => {
+    const app = synthesize();
+    const agent = stackNamed(app, 'MaxHeight-Agent');
+    const role = agent.node.findChild('ExecutionRole').node.defaultChild as cdk.CfnElement;
+    expect(agent.getLogicalId(role)).toBe(AGENT_EXECUTION_ROLE_LOGICAL_ID);
   });
 });
 

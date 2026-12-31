@@ -190,10 +190,10 @@ describe('CognitoStack', () => {
   });
 
   describe('triggers', () => {
-    test('both run on Node.js 22 with the control table name', () => {
+    test('both run on Node.js 24 with the control table name', () => {
       const functions = template.findResources('AWS::Lambda::Function', {
         Properties: {
-          Runtime: 'nodejs22.x',
+          Runtime: 'nodejs24.x',
           Environment: { Variables: { CONTROL_TABLE_NAME: Match.anyValue() } },
         },
       });
