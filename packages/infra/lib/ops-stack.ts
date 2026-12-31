@@ -64,7 +64,7 @@ export class OpsStack extends cdk.Stack {
     const hardStop = new NodejsFunction(this, 'HardStop', {
       entry: path.join(here, 'handlers', 'hard-stop.ts'),
       handler: 'handler',
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       timeout: cdk.Duration.seconds(30),
       // #61: the names come from CDK, because CDK appends a hash suffix that no
       // literal in the handler could predict.

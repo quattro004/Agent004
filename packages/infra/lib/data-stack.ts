@@ -94,7 +94,7 @@ export class DataStack extends cdk.Stack {
     const pruner = new NodejsFunction(this, 'MemoryPruner', {
       entry: path.join(here, 'handlers', 'memory-pruner.ts'),
       handler: 'handler',
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       // It walks every friend and every page of their records; a timeout
       // here is a failed run, which is loud, not a silent partial wipe.
       timeout: cdk.Duration.minutes(5),

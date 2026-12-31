@@ -163,7 +163,7 @@ export class CognitoStack extends cdk.Stack {
     return new NodejsFunction(this, id, {
       entry: path.join(here, 'handlers', file),
       handler: 'handler',
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       // Cognito gives a trigger 5 seconds and does not retry, so a slow read
       // must fail as a denial rather than hang the sign-in.
       timeout: cdk.Duration.seconds(5),
@@ -183,7 +183,7 @@ export class CognitoStack extends cdk.Stack {
     const onEvent = new NodejsFunction(this, 'IdpSecret', {
       entry: path.join(here, 'handlers', 'idp-secret.ts'),
       handler: 'handler',
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       timeout: cdk.Duration.seconds(30),
     });
     onEvent.addToRolePolicy(
