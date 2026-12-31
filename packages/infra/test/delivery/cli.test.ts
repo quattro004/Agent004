@@ -513,6 +513,13 @@ describe('delivery CLI: check-release', () => {
     expect(validateRecord(h.out().record)).toEqual([]);
   });
 
+  test('a candidate whose main head is not a string is a bad input, not superseded', () => {
+    const h = harness({ 'in.json': releaseInput({ mainHead: 42 }) });
+
+    expect(h.run('check-release', '--input', 'in.json')).toBe(2);
+    expect(h.stderr()).toContain('The input "mainHead" must be a string');
+  });
+
   test('a candidate whose change set has gone ends refused as stale', () => {
     const h = harness({ 'in.json': releaseInput({ missingChangeSets: ['MaxHeight-Agent'] }) });
 
@@ -618,6 +625,13 @@ describe('delivery CLI: plan-execute', () => {
       const h = harness({ 'in.json': planInput({ mainHead: undefined }) });
 
       expectRefused(h, 'superseded', ['the main head could not be read']);
+    });
+
+    test('a main head that is not a string is a bad input, not an unreadable one', () => {
+      const h = harness({ 'in.json': planInput({ mainHead: 42 }) });
+
+      expect(h.run('plan-execute', '--input', 'in.json')).toBe(2);
+      expect(h.stderr()).toContain('The input "mainHead" must be a string');
     });
 
     test('production changed under the candidate', () => {

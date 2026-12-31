@@ -432,7 +432,7 @@ function planExecute(input: Json): Outcome {
       'latestCandidate',
       validateLatestCandidate,
     ),
-    mainHead: typeof input.mainHead === 'string' ? input.mainHead : null,
+    mainHead: optionalString(input, 'mainHead'),
     currentBaseline: need<ReleaseRecord['baseline']>(input, 'currentBaseline'),
     missingChangeSets: [],
   });
