@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import { defineConfig, loadEnv, type PluginOption } from 'vite';
 import react from '@vitejs/plugin-react';
 import { assertBuildConfig, BUILD_MARKER_FILE, buildMarker } from './src/config/buildConfig.ts';
-import { writeReleaseMarker } from './scripts/releaseMarker';
+import { writeReleaseMarker } from './scripts/releaseMarker.ts';
 
 /**
  * Writes `release.json` once the whole build, `public/` included, is on disk, so the

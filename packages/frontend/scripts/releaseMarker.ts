@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BUILD_MARKER_FILE } from '../src/config/buildConfig';
+import { BUILD_MARKER_FILE } from '../src/config/buildConfig.ts';
 
 /** Served from the site root; `verify` fetches it to learn which build is live. */
 export const RELEASE_MARKER_FILE = 'release.json';
