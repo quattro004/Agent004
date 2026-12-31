@@ -430,10 +430,8 @@ around a red build.
 
 ## TypeScript types
 
-- Prefer the SDK, API, or domain type that already defines a value. Use
-  `unknown` only at an untrusted external boundary, then validate and narrow
-  before reading fields. Prefer `unknown` over `any` when the shape is truly
-  not known.
+- Use the real type when one exists. Use `unknown` only at an untrusted external
+  boundary, then validate and narrow before reading fields.
 - Do not replace a known SDK/API type with `unknown` merely to make code compile.
   Import exported types such as `SystemPrompt` and `ToolSpec` instead.
 - For test doubles and test-only casts, keep the minimum boundary shape explicit
