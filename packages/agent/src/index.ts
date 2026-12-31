@@ -331,7 +331,7 @@ function handlePing(_req: IncomingMessage, res: ServerResponse): void {
     return;
   }
   res.writeHead(200, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify({ status: 'healthy' }));
+  res.end(JSON.stringify({ status: 'Healthy' }));
 }
 
 /** Each request is its own trace, so two in flight never end each other's spans. */

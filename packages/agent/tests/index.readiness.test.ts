@@ -226,7 +226,7 @@ describe('/ping readiness gate', () => {
     const { status, payload } = ping(mod);
 
     expect(status).toBe(200);
-    expect(payload.status).toBe('healthy');
+    expect(payload.status).toBe('Healthy');
   });
 });
 
